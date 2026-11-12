@@ -1,0 +1,513 @@
+<?php
+
+namespace App\Http\Controllers\Guru;
+
+use App\Http\Controllers\Controller;
+use App\Models\Exam;
+use App\Models\ExamQuestion;
+use App\Models\Question;
+use App\Models\QuestionBank;
+use App\Models\Teacher;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class ExamController extends Controller
+{
+    /**
+     * Mengambil data guru yang sedang login.
+     */
+    private function getTeacher()
+    {
+        return Teacher::where('user_id', Auth::id())->first();
+    }
+
+    /**
+     * Memastikan mata pelajaran diampu oleh guru.
+     */
+    private function teacherOwnsSubject($teacher, $subjectId)
+    {
+        return DB::table('teacher_subject')
+            ->where('teacher_id', $teacher->id)
+            ->where('subject_id', $subjectId)
+            ->exists();
+    }
+
+    /**
+     * Mengambil daftar mata pelajaran guru.
+     */
+    private function getTeacherSubjects($teacher)
+    {
+        return DB::table('subjects')
+            ->join(
+                'teacher_subject',
+                'subjects.id',
+                '=',
+                'teacher_subject.subject_id'
+            )
+            ->where('teacher_subject.teacher_id', $teacher->id)
+            ->select('subjects.*')
+            ->orderBy('subjects.name')
+            ->get();
+    }
+
+    /**
+     * Daftar paket ujian.
+     */
+    public function index()
+    {
+        $teacher = $this->getTeacher();
+
+        if (!$teacher) {
+            return redirect()
+                ->route('guru.dashboard')
+                ->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        $exams = Exam::with([
+                'subject',
+                'questionBank',
+            ])
+            ->withCount([
+                'questions',
+                'schedules',
+            ])
+            ->where('teacher_id', $teacher->id)
+            ->latest()
+            ->get();
+
+        return view('guru.exams.index', compact('exams'));
+    }
+
+    /**
+     * Form membuat paket ujian.
+     */
+    public function create()
+    {
+        $teacher = $this->getTeacher();
+
+        if (!$teacher) {
+            return redirect()
+                ->route('guru.dashboard')
+                ->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        $subjects = $this->getTeacherSubjects($teacher);
+
+        $questionBanks = QuestionBank::with('subject')
+            ->withCount([
+                'questions' => function ($query) {
+                    $query->where('is_active', true);
+                },
+            ])
+            ->where('teacher_id', $teacher->id)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        $academicYear = DB::table('academic_years')
+            ->where('is_active', true)
+            ->first();
+
+        return view('guru.exams.create', compact(
+            'subjects',
+            'questionBanks',
+            'academicYear'
+        ));
+    }
+
+    /**
+     * Menyimpan paket ujian.
+     */
+    public function store(Request $request)
+    {
+        $teacher = $this->getTeacher();
+
+        if (!$teacher) {
+            return back()->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        $validated = $request->validate([
+            'subject_id' => [
+                'required',
+                'integer',
+                'exists:subjects,id',
+            ],
+            'question_bank_id' => [
+                'required',
+                'integer',
+                'exists:question_banks,id',
+            ],
+            'title' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+            'description' => [
+                'nullable',
+                'string',
+            ],
+            'duration_minutes' => [
+                'required',
+                'integer',
+                'min:1',
+                'max:600',
+            ],
+            'passing_grade' => [
+                'required',
+                'numeric',
+                'min:0',
+                'max:100',
+            ],
+            'question_type' => [
+                'required',
+                Rule::in([
+                    'pilihan_ganda',
+                    'esai',
+                    'campuran',
+                ]),
+            ],
+            'random_questions' => [
+                'nullable',
+                'boolean',
+            ],
+            'random_options' => [
+                'nullable',
+                'boolean',
+            ],
+            'show_result' => [
+                'nullable',
+                'boolean',
+            ],
+            'show_answer' => [
+                'nullable',
+                'boolean',
+            ],
+        ]);
+
+        if (!$this->teacherOwnsSubject(
+            $teacher,
+            $validated['subject_id']
+        )) {
+            return back()
+                ->withInput()
+                ->with('error', 'Mata pelajaran bukan penugasan Anda.');
+        }
+
+        $bank = QuestionBank::where('id', $validated['question_bank_id'])
+            ->where('teacher_id', $teacher->id)
+            ->where('subject_id', $validated['subject_id'])
+            ->where('is_active', true)
+            ->first();
+
+        if (!$bank) {
+            return back()
+                ->withInput()
+                ->with('error', 'Bank soal tidak valid atau bukan milik Anda.');
+        }
+
+        $academicYear = DB::table('academic_years')
+            ->where('is_active', true)
+            ->first();
+
+        if (!$academicYear) {
+            return back()
+                ->withInput()
+                ->with('error', 'Belum ada tahun ajaran aktif.');
+        }
+
+        $questions = Question::where('question_bank_id', $bank->id)
+            ->where('is_active', true)
+            ->orderBy('order_number')
+            ->get();
+
+        if ($questions->isEmpty()) {
+            return back()
+                ->withInput()
+                ->with('error', 'Bank soal belum memiliki soal aktif.');
+        }
+
+        DB::transaction(function () use (
+            $validated,
+            $teacher,
+            $academicYear,
+            $bank,
+            $questions
+        ) {
+            $exam = Exam::create([
+                'academic_year_id' => $academicYear->id,
+                'subject_id' => $validated['subject_id'],
+                'question_bank_id' => $bank->id,
+                'teacher_id' => $teacher->id,
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'duration_minutes' => $validated['duration_minutes'],
+                'total_questions' => $questions->count(),
+                'passing_grade' => $validated['passing_grade'],
+                'question_type' => $validated['question_type'],
+                'random_questions' => $validated['random_questions'] ?? false,
+                'random_options' => $validated['random_options'] ?? false,
+                'show_result' => $validated['show_result'] ?? false,
+                'show_answer' => $validated['show_answer'] ?? false,
+                'status' => 'draft',
+            ]);
+
+            foreach ($questions as $index => $question) {
+                ExamQuestion::create([
+                    'exam_id' => $exam->id,
+                    'question_id' => $question->id,
+                    'order_number' => $index + 1,
+                    'score' => $question->score ?? 1,
+                ]);
+            }
+        });
+
+        return redirect()
+            ->route('guru.exams.index')
+            ->with('success', 'Paket ujian berhasil dibuat sebagai draft.');
+    }
+
+    /**
+     * Form edit paket ujian.
+     */
+    public function edit($id)
+    {
+        $teacher = $this->getTeacher();
+
+        if (!$teacher) {
+            return redirect()
+                ->route('guru.dashboard')
+                ->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        $exam = Exam::with('questionBank')
+            ->where('teacher_id', $teacher->id)
+            ->findOrFail($id);
+
+        if (in_array($exam->status, ['ongoing', 'finished'])) {
+            return redirect()
+                ->route('guru.exams.index')
+                ->with('error', 'Paket ujian yang sedang atau sudah selesai tidak dapat diedit.');
+        }
+
+        $subjects = $this->getTeacherSubjects($teacher);
+
+        $questionBanks = QuestionBank::with('subject')
+            ->withCount([
+                'questions' => function ($query) {
+                    $query->where('is_active', true);
+                },
+            ])
+            ->where('teacher_id', $teacher->id)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        return view('guru.exams.edit', compact(
+            'exam',
+            'subjects',
+            'questionBanks'
+        ));
+    }
+
+    /**
+     * Memperbarui paket ujian.
+     */
+    public function update(Request $request, $id)
+    {
+        $teacher = $this->getTeacher();
+
+        if (!$teacher) {
+            return back()->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        $exam = Exam::where('teacher_id', $teacher->id)
+            ->findOrFail($id);
+
+        if (in_array($exam->status, ['ongoing', 'finished'])) {
+            return back()->with('error', 'Paket ujian tidak dapat diedit.');
+        }
+
+        $validated = $request->validate([
+            'subject_id' => [
+                'required',
+                'integer',
+                'exists:subjects,id',
+            ],
+            'question_bank_id' => [
+                'required',
+                'integer',
+                'exists:question_banks,id',
+            ],
+            'title' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+            'description' => [
+                'nullable',
+                'string',
+            ],
+            'duration_minutes' => [
+                'required',
+                'integer',
+                'min:1',
+                'max:600',
+            ],
+            'passing_grade' => [
+                'required',
+                'numeric',
+                'min:0',
+                'max:100',
+            ],
+            'question_type' => [
+                'required',
+                Rule::in([
+                    'pilihan_ganda',
+                    'esai',
+                    'campuran',
+                ]),
+            ],
+            'random_questions' => ['nullable', 'boolean'],
+            'random_options' => ['nullable', 'boolean'],
+            'show_result' => ['nullable', 'boolean'],
+            'show_answer' => ['nullable', 'boolean'],
+        ]);
+
+        if (!$this->teacherOwnsSubject(
+            $teacher,
+            $validated['subject_id']
+        )) {
+            return back()
+                ->withInput()
+                ->with('error', 'Mata pelajaran bukan penugasan Anda.');
+        }
+
+        $bank = QuestionBank::where('id', $validated['question_bank_id'])
+            ->where('teacher_id', $teacher->id)
+            ->where('subject_id', $validated['subject_id'])
+            ->where('is_active', true)
+            ->first();
+
+        if (!$bank) {
+            return back()
+                ->withInput()
+                ->with('error', 'Bank soal tidak valid atau bukan milik Anda.');
+        }
+
+        $questions = Question::where('question_bank_id', $bank->id)
+            ->where('is_active', true)
+            ->orderBy('order_number')
+            ->get();
+
+        if ($questions->isEmpty()) {
+            return back()
+                ->withInput()
+                ->with('error', 'Bank soal belum memiliki soal aktif.');
+        }
+
+        DB::transaction(function () use (
+            $exam,
+            $validated,
+            $bank,
+            $questions
+        ) {
+            $exam->update([
+                'subject_id' => $validated['subject_id'],
+                'question_bank_id' => $bank->id,
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'duration_minutes' => $validated['duration_minutes'],
+                'total_questions' => $questions->count(),
+                'passing_grade' => $validated['passing_grade'],
+                'question_type' => $validated['question_type'],
+                'random_questions' => $validated['random_questions'] ?? false,
+                'random_options' => $validated['random_options'] ?? false,
+                'show_result' => $validated['show_result'] ?? false,
+                'show_answer' => $validated['show_answer'] ?? false,
+            ]);
+
+            $exam->questions()->delete();
+
+            foreach ($questions as $index => $question) {
+                ExamQuestion::create([
+                    'exam_id' => $exam->id,
+                    'question_id' => $question->id,
+                    'order_number' => $index + 1,
+                    'score' => $question->score ?? 1,
+                ]);
+            }
+        });
+
+        return redirect()
+            ->route('guru.exams.index')
+            ->with('success', 'Paket ujian berhasil diperbarui.');
+    }
+
+    /**
+     * Menerbitkan paket ujian.
+     */
+    public function publish($id)
+    {
+        $teacher = $this->getTeacher();
+
+        if (!$teacher) {
+            return redirect()
+                ->route('guru.dashboard')
+                ->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        $exam = Exam::where('id', $id)
+            ->where('teacher_id', $teacher->id)
+            ->firstOrFail();
+
+        if ($exam->status !== 'draft') {
+            return back()
+                ->with('error', 'Paket ujian tidak berstatus draft.');
+        }
+
+        $totalQuestions = ExamQuestion::where('exam_id', $exam->id)->count();
+
+        if ($totalQuestions === 0) {
+            return back()
+                ->with('error', 'Paket ujian belum memiliki soal.');
+        }
+
+        $exam->update([
+            'status' => 'published',
+        ]);
+
+        return redirect()
+            ->route('guru.exams.index')
+            ->with('success', 'Paket ujian berhasil dipublikasikan.');
+    }
+
+    /**
+     * Menghapus paket ujian.
+     */
+    public function destroy($id)
+    {
+        $teacher = $this->getTeacher();
+
+        if (!$teacher) {
+            return back()->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        $exam = Exam::where('teacher_id', $teacher->id)
+            ->findOrFail($id);
+
+        if (in_array($exam->status, ['ongoing', 'finished'])) {
+            return back()->with(
+                'error',
+                'Paket ujian yang sedang atau sudah selesai tidak dapat dihapus.'
+            );
+        }
+
+        $exam->delete();
+
+        return redirect()
+            ->route('guru.exams.index')
+            ->with('success', 'Paket ujian berhasil dihapus.');
+    }
+}
