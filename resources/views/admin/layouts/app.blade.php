@@ -8,8 +8,8 @@
 
     <!-- FAVICON SIPENA -->
     <link rel="icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
-<link rel="shortcut icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
-<link rel="apple-touch-icon" href="{{ asset('images/sipena-icon.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
+    <link rel="apple-touch-icon" href="{{ asset('images/sipena-icon.png') }}">
 
     @php
         $schoolLogo = \App\Models\Setting::getValue('school_logo');
@@ -358,6 +358,134 @@
             .topbar-subtitle {
                 max-width: 190px;
                 line-height: 1.5;
+            }
+        }
+
+        /* =========================================
+           PERBAIKAN PINGGIRAN DAN OVERFLOW LAYOUT
+        ========================================= */
+
+        html,
+        body {
+            width: 100%;
+            min-height: 100%;
+            overflow-x: hidden;
+        }
+
+        .admin-wrapper {
+            position: relative;
+            display: flex;
+            width: 100%;
+            min-height: 100vh;
+            overflow-x: clip;
+        }
+
+        .admin-sidebar {
+            width: 255px;
+            min-width: 255px;
+            max-width: 255px;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+        }
+
+        .sidebar-menu {
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        .sidebar-menu::-webkit-scrollbar {
+            display: none;
+        }
+
+        .admin-main {
+            flex: 1 1 0;
+            width: calc(100% - 255px);
+            min-width: 0;
+            max-width: calc(100% - 255px);
+            margin-left: 255px;
+            overflow-x: clip;
+        }
+
+        .admin-topbar {
+            width: 100%;
+            min-width: 0;
+        }
+
+        .admin-content {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            margin: 0 auto;
+            padding: 30px 32px;
+        }
+
+        .admin-content > * {
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        .admin-content img,
+        .admin-content video,
+        .admin-content iframe {
+            max-width: 100%;
+        }
+
+        .admin-content table {
+            max-width: 100%;
+        }
+
+        body {
+            scrollbar-width: thin;
+            scrollbar-color: #aab3c2 #f1f3f7;
+        }
+
+        body::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        body::-webkit-scrollbar-track {
+            background: #f1f3f7;
+        }
+
+        body::-webkit-scrollbar-thumb {
+            background: #aab3c2;
+            border-radius: 20px;
+        }
+
+        /* TABLET */
+
+        @media (max-width: 900px) {
+            .admin-sidebar {
+                width: 255px;
+                min-width: 255px;
+                max-width: 255px;
+                transform: translateX(-100%);
+            }
+
+            .admin-main {
+                width: 100%;
+                max-width: 100%;
+                margin-left: 0;
+            }
+
+            .admin-content {
+                padding: 22px 18px;
+            }
+        }
+
+        /* SMARTPHONE */
+
+        @media (max-width: 500px) {
+            .admin-content {
+                padding: 18px 13px;
+            }
+
+            .admin-topbar {
+                padding: 12px 13px;
             }
         }
     </style>
