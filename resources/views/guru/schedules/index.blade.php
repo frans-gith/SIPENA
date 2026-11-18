@@ -10,19 +10,19 @@
     .schedule-page {
         display: flex;
         flex-direction: column;
-        gap: 22px;
+        gap: 20px;
     }
 
     .schedule-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 12px;
         flex-wrap: wrap;
-        gap: 15px;
     }
 
     .schedule-header h2 {
-        margin: 0 0 6px;
+        margin: 0 0 5px;
         font-size: 23px;
         color: #172033;
     }
@@ -33,50 +33,21 @@
         font-size: 14px;
     }
 
-    .schedule-button {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 11px 17px;
-        background: #3157d5;
-        color: white;
-        border-radius: 9px;
-        text-decoration: none;
-        font-size: 14px;
-        font-weight: 600;
-    }
-
-    .schedule-button:hover {
-        background: #2445b5;
-        color: white;
-    }
-
-    .schedule-alert {
-        padding: 13px 16px;
-        border-radius: 9px;
-        font-size: 14px;
-    }
-
-    .schedule-alert.success {
-        background: #e8f8ef;
-        color: #187345;
-    }
-
-    .schedule-alert.error {
-        background: #fff0f0;
-        color: #b42318;
-    }
-
     .schedule-card {
-        background: white;
+        background: #fff;
         border: 1px solid #e9edf3;
-        border-radius: 13px;
+        border-radius: 14px;
         overflow: hidden;
     }
 
     .schedule-card-header {
         padding: 19px 21px;
         border-bottom: 1px solid #edf0f4;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
     }
 
     .schedule-card-header h3 {
@@ -85,29 +56,45 @@
         color: #172033;
     }
 
+    .schedule-card-header p {
+        margin: 5px 0 0;
+        color: #8791a3;
+        font-size: 12px;
+    }
+
+    .schedule-count {
+        padding: 6px 11px;
+        background: #eaf1ff;
+        color: #2453b8;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 700;
+    }
+
     .schedule-table-wrapper {
+        width: 100%;
         overflow-x: auto;
     }
 
     .schedule-table {
         width: 100%;
         border-collapse: collapse;
-        min-width: 850px;
+        min-width: 950px;
     }
 
     .schedule-table th {
-        padding: 14px 17px;
+        padding: 14px 16px;
         background: #f8f9fc;
         color: #778196;
-        font-size: 12px;
+        font-size: 11px;
         text-align: left;
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: .4px;
+        white-space: nowrap;
     }
 
     .schedule-table td {
-        padding: 16px 17px;
+        padding: 15px 16px;
         border-top: 1px solid #edf0f4;
         color: #465168;
         font-size: 13px;
@@ -131,21 +118,32 @@
         border-radius: 20px;
         font-size: 11px;
         font-weight: 700;
+        white-space: nowrap;
     }
 
-    .status-scheduled {
-        color: #2453b8;
-        background: #eaf1ff;
+    .status-imported {
+        color: #6941c6;
+        background: #f2edff;
     }
 
-    .status-ongoing {
+    .status-ready {
+        color: #187345;
+        background: #e8f8ef;
+    }
+
+    .status-pending {
         color: #a45b08;
         background: #fff4df;
     }
 
-    .status-completed {
-        color: #187345;
-        background: #e8f8ef;
+    .status-ongoing {
+        color: #175cd3;
+        background: #eff8ff;
+    }
+
+    .status-finished {
+        color: #475467;
+        background: #f2f4f7;
     }
 
     .status-cancelled {
@@ -155,27 +153,43 @@
 
     .schedule-actions {
         display: flex;
-        gap: 7px;
+        gap: 6px;
+        flex-wrap: wrap;
     }
 
     .schedule-action {
-        border: 0;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
         padding: 7px 10px;
+        border: 0;
         border-radius: 7px;
         font-size: 12px;
         font-weight: 600;
         text-decoration: none;
         cursor: pointer;
+        white-space: nowrap;
+        transition: .2s ease;
     }
 
-    .schedule-edit {
-        color: #2453b8;
+    .schedule-action:hover {
+        filter: brightness(.96);
+        transform: translateY(-1px);
+    }
+
+    .action-detail {
+        background: #f2edff;
+        color: #6941c6;
+    }
+
+    .action-edit {
         background: #eaf1ff;
+        color: #2453b8;
     }
 
-    .schedule-delete {
-        color: #b42318;
-        background: #fff0f0;
+    .action-token {
+        background: #e8f8ef;
+        color: #187345;
     }
 
     .schedule-empty {
@@ -191,24 +205,59 @@
         font-size: 15px;
     }
 
-    .schedule-pagination {
-        padding: 16px 20px;
+    .schedule-alert {
+        padding: 13px 16px;
+        border-radius: 9px;
+        font-size: 13px;
+    }
+
+    .schedule-alert.success {
+        background: #e8f8ef;
+        color: #187345;
+    }
+
+    .schedule-alert.error {
+        background: #fff0f0;
+        color: #b42318;
+    }
+
+    .schedule-info {
+        padding: 13px 17px;
+        background: #f8f9fc;
+        border-top: 1px solid #edf0f4;
+        color: #778196;
+        font-size: 12px;
+        line-height: 1.6;
+    }
+
+    @media(max-width: 768px) {
+        .schedule-header h2 {
+            font-size: 20px;
+        }
+
+        .schedule-card {
+            border-radius: 10px;
+        }
+
+        .schedule-card-header {
+            padding: 16px;
+        }
     }
 </style>
 
 <div class="schedule-page">
 
+    {{-- HEADER --}}
     <div class="schedule-header">
         <div>
-            <h2>Jadwal Ujian</h2>
-            <p>Atur waktu pelaksanaan ujian untuk setiap kelas.</p>
+            <h2>Jadwal Ujian Sekolah</h2>
+            <p>
+                Kelola jadwal ujian resmi sesuai mata pelajaran yang Anda ampu.
+            </p>
         </div>
-
-        <a href="{{ route('guru.schedules.create') }}" class="schedule-button">
-            + Buat Jadwal Ujian
-        </a>
     </div>
 
+    {{-- NOTIFIKASI --}}
     @if(session('success'))
         <div class="schedule-alert success">
             {{ session('success') }}
@@ -221,55 +270,105 @@
         </div>
     @endif
 
+    @if($errors->any())
+        <div class="schedule-alert error">
+            <strong>Terjadi kesalahan:</strong>
+
+            @foreach($errors->all() as $error)
+                <div>{{ $error }}</div>
+            @endforeach
+        </div>
+    @endif
+
+    {{-- DAFTAR JADWAL --}}
     <div class="schedule-card">
 
         <div class="schedule-card-header">
-            <h3>Daftar Jadwal Ujian</h3>
+            <div>
+                <h3>Daftar Jadwal Ujian</h3>
+                <p>
+                    Jadwal impor dapat dilihat, diedit, dan dihubungkan dengan paket ujian.
+                </p>
+            </div>
+
+            <span class="schedule-count">
+                {{ $importedSchedules->count() }} Jadwal
+            </span>
         </div>
 
         <div class="schedule-table-wrapper">
 
-            @if($schedules->count() > 0)
+            @if($importedSchedules->count())
 
                 <table class="schedule-table">
+
                     <thead>
                         <tr>
                             <th>No.</th>
-                            <th>Paket Ujian</th>
+                            <th>Mata Pelajaran</th>
                             <th>Kelas</th>
-                            <th>Tanggal</th>
+                            <th>Hari / Tanggal</th>
                             <th>Waktu</th>
-                            <th>Ruang Ujian</th>
+                            <th>Token</th>
                             <th>Status</th>
                             <th>Aksi</th>
                         </tr>
                     </thead>
 
                     <tbody>
-                        @foreach($schedules as $index => $schedule)
+
+                        @foreach($importedSchedules as $index => $schedule)
+
+                            @php
+                                $status = $schedule->schedule_status;
+
+                                $statusClass = match($status) {
+                                    'ongoing' => 'status-ongoing',
+                                    'finished' => 'status-finished',
+                                    'cancelled' => 'status-cancelled',
+                                    'scheduled' => 'status-imported',
+                                    default => 'status-imported',
+                                };
+
+                                $statusLabel = match($status) {
+                                    'ongoing' => 'Berlangsung',
+                                    'finished' => 'Selesai',
+                                    'cancelled' => 'Dibatalkan',
+                                    'scheduled' => 'Terjadwal',
+                                    default => 'Jadwal impor',
+                                };
+                            @endphp
+
                             <tr>
+
                                 <td>
-                                    {{ $schedules->firstItem() + $index }}
+                                    {{ $index + 1 }}
                                 </td>
 
                                 <td>
                                     <div class="schedule-main">
-                                        {{ $schedule->exam->title ?? 'Paket tidak ditemukan' }}
+                                        {{ $schedule->subject_name }}
                                     </div>
 
                                     <div class="schedule-sub">
-                                        {{ $schedule->exam->subject->name ?? 'Mata pelajaran tidak tersedia' }}
+                                        {{ $schedule->source ?? 'Jadwal Sekolah' }}
                                     </div>
                                 </td>
 
                                 <td>
-                                    {{ $schedule->classRoom->name ?? '-' }}
+                                    <span class="schedule-main">
+                                        {{ $schedule->class_name }}
+                                    </span>
                                 </td>
 
                                 <td>
-                                    {{ $schedule->exam_date
-                                        ? \Carbon\Carbon::parse($schedule->exam_date)->format('d/m/Y')
-                                        : '-' }}
+                                    <div class="schedule-main">
+                                        {{ $schedule->day_name }}
+                                    </div>
+
+                                    <div class="schedule-sub">
+                                        {{ \Carbon\Carbon::parse($schedule->exam_date)->format('d/m/Y') }}
+                                    </div>
                                 </td>
 
                                 <td>
@@ -279,70 +378,83 @@
                                 </td>
 
                                 <td>
-                                    {{ $schedule->classRoom->name ?? 'Kelas belum ditentukan' }}
+                                    @if($schedule->exam_schedule_id && $schedule->token_required)
+                                        <span class="schedule-status status-ready">
+                                            Token tersedia
+                                        </span>
+
+                                    @elseif($schedule->exam_schedule_id)
+                                        <span class="schedule-status status-ready">
+                                            Tanpa token
+                                        </span>
+
+                                    @else
+                                        <span class="schedule-status status-pending">
+                                            Belum dibuat
+                                        </span>
+                                    @endif
                                 </td>
 
                                 <td>
-                                    <span class="schedule-status status-{{ $schedule->status }}">
-                                        @if($schedule->status === 'scheduled')
-                                            Terjadwal
-                                        @elseif($schedule->status === 'ongoing')
-                                            Berlangsung
-                                        @elseif($schedule->status === 'completed')
-                                            Selesai
-                                        @else
-                                            Dibatalkan
-                                        @endif
+                                    <span class="schedule-status {{ $statusClass }}">
+                                        {{ $statusLabel }}
                                     </span>
                                 </td>
 
                                 <td>
                                     <div class="schedule-actions">
+
+                                        {{-- DETAIL --}}
                                         <a
-                                            href="{{ route('guru.schedules.edit', $schedule->id) }}"
-                                            class="schedule-action schedule-edit"
+                                            class="schedule-action action-detail"
+                                            href="{{ route('guru.schedules.imported.show', $schedule->id) }}"
+                                        >
+                                            Detail
+                                        </a>
+
+                                        {{-- EDIT JADWAL IMPOR --}}
+                                        <a
+                                            class="schedule-action action-edit"
+                                            href="{{ route('guru.schedules.imported.edit', $schedule->id) }}"
                                         >
                                             Edit
                                         </a>
 
-                                        <form
-                                            action="{{ route('guru.schedules.destroy', $schedule->id) }}"
-                                            method="POST"
-                                            onsubmit="return confirm('Yakin ingin menghapus jadwal ujian ini?')"
+                                        {{-- KELOLA TOKEN: BUKA HALAMAN DETAIL --}}
+                                        <a
+                                            class="schedule-action action-token"
+                                            href="{{ route('guru.schedules.imported.show', $schedule->id) }}"
                                         >
-                                            @csrf
-                                            @method('DELETE')
+                                            {{ $schedule->exam_schedule_id ? 'Kelola Token' : 'Buat Token' }}
+                                        </a>
 
-                                            <button
-                                                type="submit"
-                                                class="schedule-action schedule-delete"
-                                            >
-                                                Hapus
-                                            </button>
-                                        </form>
                                     </div>
                                 </td>
+
                             </tr>
+
                         @endforeach
+
                     </tbody>
+
                 </table>
 
             @else
 
                 <div class="schedule-empty">
-                    <strong>Belum ada jadwal ujian</strong>
-                    Jadwal ujian yang kamu buat akan muncul di halaman ini.
+                    <strong>Belum ada jadwal impor</strong>
+                    Jadwal mata pelajaran yang Anda ampu belum tersedia.
                 </div>
 
             @endif
 
         </div>
 
-        @if($schedules->hasPages())
-            <div class="schedule-pagination">
-                {{ $schedules->links() }}
-            </div>
-        @endif
+        <div class="schedule-info">
+            Jadwal di atas berasal dari jadwal resmi sekolah.
+            Perubahan yang Anda simpan akan disinkronkan ke jadwal ujian siswa
+            jika paket ujian sudah dihubungkan.
+        </div>
 
     </div>
 

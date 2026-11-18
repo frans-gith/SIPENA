@@ -27,7 +27,7 @@ class ExamSchedule extends Model
     ];
 
     /**
-     * Relasi ke paket ujian.
+     * Relasi ke data ujian.
      */
     public function exam(): BelongsTo
     {
@@ -35,7 +35,7 @@ class ExamSchedule extends Model
     }
 
     /**
-     * Relasi ke kelas.
+     * Relasi ke kelas jadwal ujian.
      */
     public function classRoom(): BelongsTo
     {
@@ -43,7 +43,8 @@ class ExamSchedule extends Model
     }
 
     /**
-     * Relasi ke ruang ujian.
+     * Relasi ke ruang ujian lama.
+     * Dipertahankan agar fitur sebelumnya tetap berjalan.
      */
     public function examRoom(): BelongsTo
     {
@@ -51,12 +52,25 @@ class ExamSchedule extends Model
     }
 
     /**
-     * Relasi ke seluruh sesi peserta pada jadwal ini.
+     * Relasi ke sesi ujian siswa.
      */
     public function sessions(): HasMany
     {
         return $this->hasMany(
             ExamSession::class,
+            'exam_schedule_id',
+            'id'
+        );
+    }
+
+    /**
+     * Relasi ke penempatan siswa di ruang ujian.
+     * Satu jadwal dapat memiliki beberapa ruang.
+     */
+    public function roomAssignments(): HasMany
+    {
+        return $this->hasMany(
+            ExamRoomStudent::class,
             'exam_schedule_id',
             'id'
         );

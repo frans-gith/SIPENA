@@ -30,9 +30,10 @@ use App\Http\Controllers\Admin\StudentController;
 use App\Http\Controllers\Admin\TeacherController;
 use App\Http\Controllers\Admin\ClassRoomController;
 use App\Http\Controllers\Admin\SubjectController;
-use App\Http\Controllers\Admin\MonitoringController;
+use App\Http\Controllers\Admin\ExamMonitoringController;
 use App\Http\Controllers\Admin\ResultController as AdminResultController;
 use App\Http\Controllers\Admin\ActivityLogController;
+use App\Http\Controllers\Admin\SettingController;
 
 // ==========================================
 // PENGAWAS
@@ -40,6 +41,7 @@ use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Pengawas\DashboardController as PengawasDashboardController;
 use App\Http\Controllers\Pengawas\ExamMonitoringController as PengawasExamMonitoringController;
 use App\Http\Controllers\Pengawas\RoomController as PengawasRoomController;
+use App\Http\Controllers\Pengawas\HistoryController as PengawasHistoryController;
 
 
 // ==========================================
@@ -78,6 +80,11 @@ Route::middleware('auth')->group(function () {
         SiswaExamController::class,
         'start'
     ])->name('siswa.exam.start');
+
+    Route::get('/siswa/ujian/{schedule}/mulai', [
+        SiswaExamController::class,
+        'start'
+    ])->name('siswa.exam.start.get');
 
     Route::post('/siswa/ujian/{session}/jawaban', [
         SiswaExamController::class,
@@ -124,7 +131,10 @@ Route::middleware('auth')->group(function () {
         })->name('questions.index');
 
 
+        // ======================================
         // PAKET UJIAN
+        // ======================================
+
         Route::get('/exams', [
             ExamController::class,
             'index'
@@ -161,11 +171,50 @@ Route::middleware('auth')->group(function () {
         ])->name('exams.publish');
 
 
-        // JADWAL UJIAN
+        // ======================================
+        // JADWAL UJIAN GURU
+        // ======================================
+
         Route::get('/schedules', [
             ScheduleController::class,
             'index'
         ])->name('schedules.index');
+
+
+        // --------------------------------------
+        // JADWAL IMPOR
+        // --------------------------------------
+
+        Route::get('/schedules/imported/{id}', [
+            ScheduleController::class,
+            'importedShow'
+        ])->whereNumber('id')->name('schedules.imported.show');
+
+        Route::get('/schedules/imported/{id}/edit', [
+            ScheduleController::class,
+            'importedEdit'
+        ])->whereNumber('id')->name('schedules.imported.edit');
+
+        Route::put('/schedules/imported/{id}', [
+            ScheduleController::class,
+            'importedUpdate'
+        ])->whereNumber('id')->name('schedules.imported.update');
+
+        Route::get('/schedules/imported/{id}/token', [
+            ScheduleController::class,
+            'importedToken'
+        ])->whereNumber('id')->name('schedules.imported.token-page');
+
+        Route::post('/schedules/imported/{id}/token', [
+            ScheduleController::class,
+            'generateImportedToken'
+        ])->whereNumber('id')->name('schedules.imported.token');
+
+
+        // --------------------------------------
+        // JADWAL MANUAL LAMA
+        // DIPERTAHANKAN AGAR TIDAK MERUSAK FITUR LAMA
+        // --------------------------------------
 
         Route::get('/schedules/create', [
             ScheduleController::class,
@@ -193,7 +242,10 @@ Route::middleware('auth')->group(function () {
         ])->name('schedules.destroy');
 
 
+        // ======================================
         // HASIL UJIAN GURU
+        // ======================================
+
         Route::get('/results', [
             ResultController::class,
             'index'
@@ -215,7 +267,10 @@ Route::middleware('auth')->group(function () {
         ])->whereNumber('id')->name('results.detail');
 
 
+        // ======================================
         // BANK SOAL
+        // ======================================
+
         Route::get('/question-banks', [
             QuestionBankController::class,
             'index'
@@ -269,6 +324,22 @@ Route::middleware('auth')->group(function () {
             AdminDashboardController::class,
             'index'
         ])->name('dashboard');
+
+
+        // PENGATURAN SISTEM SIPENA
+        Route::prefix('settings')->name('settings.')->group(function () {
+
+            Route::get('/', [
+                SettingController::class,
+                'index'
+            ])->name('index');
+
+            Route::put('/', [
+                SettingController::class,
+                'update'
+            ])->name('update');
+
+        });
 
 
         // MANAJEMEN SISWA
@@ -346,9 +417,14 @@ Route::middleware('auth')->group(function () {
         Route::prefix('monitoring')->name('monitoring.')->group(function () {
 
             Route::get('/', [
-                MonitoringController::class,
+                ExamMonitoringController::class,
                 'index'
             ])->name('index');
+
+            Route::get('/{id}', [
+                ExamMonitoringController::class,
+                'show'
+            ])->whereNumber('id')->name('show');
 
         });
 
@@ -400,33 +476,114 @@ Route::middleware('auth')->group(function () {
         ])->name('dashboard');
 
 
-        // PILIH RUANG UJIAN
+        // ======================================
+        // RUANG UJIAN
+        // ======================================
+
         Route::get('/rooms', [
             PengawasRoomController::class,
             'index'
         ])->name('rooms.index');
 
+        Route::get('/rooms/create', [
+            PengawasRoomController::class,
+            'create'
+        ])->name('rooms.create');
 
+        Route::post('/rooms', [
+            PengawasRoomController::class,
+            'store'
+        ])->name('rooms.store');
+
+        Route::get('/rooms/{id}/edit', [
+            PengawasRoomController::class,
+            'edit'
+        ])->whereNumber('id')->name('rooms.edit');
+
+        Route::put('/rooms/{id}', [
+            PengawasRoomController::class,
+            'update'
+        ])->whereNumber('id')->name('rooms.update');
+
+        Route::delete('/rooms/{id}', [
+            PengawasRoomController::class,
+            'destroy'
+        ])->whereNumber('id')->name('rooms.destroy');
+
+
+        // ======================================
+        // PENGATURAN SISWA DALAM RUANG
+        // ======================================
+
+        Route::get('/rooms/{id}/manage', [
+            PengawasRoomController::class,
+            'manage'
+        ])->whereNumber('id')->name('rooms.manage');
+
+        // TAMBAH KELOMPOK JADWAL KE RUANG
+        Route::post('/rooms/{id}/groups', [
+            PengawasRoomController::class,
+            'addGroup'
+        ])->whereNumber('id')->name('rooms.groups.store');
+
+        Route::post('/rooms/{roomId}/students', [
+            PengawasRoomController::class,
+            'assignStudent'
+        ])->whereNumber('roomId')->name('rooms.students.assign');
+
+        Route::delete('/rooms/{roomId}/students/{assignmentId}', [
+            PengawasRoomController::class,
+            'removeStudent'
+        ])->whereNumber('roomId')
+          ->whereNumber('assignmentId')
+          ->name('rooms.students.remove');
+
+
+        // ======================================
+        // DETAIL MONITORING JADWAL LAMA
+        // DIPERTAHANKAN
+        // ======================================
+
+        Route::get('/rooms/schedule/{id}', [
+            PengawasRoomController::class,
+            'showSchedule'
+        ])->whereNumber('id')->name('rooms.schedule.show');
+
+
+        // ======================================
+        // MONITORING RUANG FISIK
+        // ======================================
+
+        Route::get('/rooms/{id}', [
+            PengawasRoomController::class,
+            'show'
+        ])->whereNumber('id')->name('rooms.show');
+
+
+        // ======================================
         // ABSENSI SISWA
+        // ======================================
+
         Route::get('/attendance', [
             PengawasExamMonitoringController::class,
             'attendance'
         ])->name('attendance.index');
 
-        // DETAIL ABSENSI / CHECKLIST MANUAL
         Route::get('/attendance/{id}', [
             PengawasExamMonitoringController::class,
             'attendanceShow'
         ])->whereNumber('id')->name('attendance.show');
 
-        // SIMPAN ABSENSI (HADIR, SAKIT, IZIN, ALPHA)
         Route::post('/attendance/{id}', [
             PengawasExamMonitoringController::class,
             'saveAttendance'
         ])->whereNumber('id')->name('attendance.save');
 
 
+        // ======================================
         // MONITORING UJIAN PENGAWAS
+        // ======================================
+
         Route::prefix('monitoring')->name('monitoring.')->group(function () {
 
             Route::get('/', [
@@ -434,13 +591,11 @@ Route::middleware('auth')->group(function () {
                 'index'
             ])->name('index');
 
-            // KUNCI SESI UJIAN SISWA OLEH PENGAWAS
             Route::post('/sessions/{session}/lock', [
                 PengawasExamMonitoringController::class,
                 'lockSession'
             ])->whereNumber('session')->name('sessions.lock');
 
-            // BUKA KUNCI SESI UJIAN SISWA OLEH PENGAWAS
             Route::post('/sessions/{session}/unlock', [
                 PengawasExamMonitoringController::class,
                 'unlockSession'
@@ -454,9 +609,12 @@ Route::middleware('auth')->group(function () {
         });
 
 
+        // ======================================
         // RIWAYAT PENGAWASAN
+        // ======================================
+
         Route::get('/history', [
-            PengawasExamMonitoringController::class,
+            PengawasHistoryController::class,
             'index'
         ])->name('history.index');
 
@@ -466,6 +624,7 @@ Route::middleware('auth')->group(function () {
     // ======================================
     // PROKTOR
     // ======================================
+
     Route::get('/proktor/dashboard', [
         LoginController::class,
         'proktorDashboard'
@@ -475,6 +634,7 @@ Route::middleware('auth')->group(function () {
     // ======================================
     // LOGOUT
     // ======================================
+
     Route::post('/logout', [
         LoginController::class,
         'logout'
@@ -486,12 +646,17 @@ Route::middleware('auth')->group(function () {
 // ==========================================
 // HALAMAN UTAMA
 // ==========================================
+
 Route::get('/', function () {
 
+    // PENGGUNA BELUM LOGIN:
+    // TAMPILKAN SPLASH SCREEN TERLEBIH DAHULU
     if (!auth()->check()) {
-        return redirect()->route('login');
+        return view('splash');
     }
 
+    // PENGGUNA SUDAH LOGIN:
+    // LANGSUNG ARAHKAN SESUAI ROLE
     $routes = [
         'admin' => 'admin.dashboard',
         'siswa' => 'siswa.exam-room',

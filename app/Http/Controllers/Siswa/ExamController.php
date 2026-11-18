@@ -8,6 +8,7 @@ use App\Models\ExamSession;
 use App\Models\Student;
 use App\Models\StudentAnswer;
 use App\Models\ExamResult;
+use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,14 @@ class ExamController extends Controller
             'examRoom',
         ])->findOrFail($scheduleId);
 
+        /*
+        |--------------------------------------------------------------------------
+        | VALIDASI KELAS SISWA
+        |--------------------------------------------------------------------------
+        | Semua siswa dalam kelas jadwal boleh mengikuti ujian.
+        | Tidak diwajibkan terdaftar di exam_room_students.
+        */
+
         $studentClass = strtoupper(
             str_replace(' ', '', trim($student->class_name ?? ''))
         );
@@ -52,6 +61,12 @@ class ExamController extends Controller
             abort(403, 'Jadwal ujian ini bukan untuk kelas Anda.');
         }
 
+        /*
+        |--------------------------------------------------------------------------
+        | VALIDASI PAKET UJIAN
+        |--------------------------------------------------------------------------
+        */
+
         if (
             !$schedule->exam ||
             !in_array($schedule->exam->status, ['published', 'ongoing'])
@@ -63,15 +78,20 @@ class ExamController extends Controller
 
         /*
         |--------------------------------------------------------------------------
+        | CEK STATUS JADWAL
+        |--------------------------------------------------------------------------
+        */
+
+        if (in_array($schedule->status, ['finished', 'cancelled'])) {
+            return redirect()
+                ->route('siswa.exam-room')
+                ->with('error', 'Jadwal ujian sudah selesai atau dibatalkan.');
+        }
+
+        /*
+        |--------------------------------------------------------------------------
         | CEK SESI LAMA TERLEBIH DAHULU
         |--------------------------------------------------------------------------
-        | Penting:
-        | Siswa yang sudah memiliki sesi in_progress harus bisa melanjutkan
-        | setelah dibuka kuncinya oleh Pengawas.
-        |
-        | Pemeriksaan ini sengaja diletakkan sebelum pemeriksaan waktu jadwal.
-        | Dengan demikian, waktu akhir jadwal tidak menghalangi siswa
-        | melanjutkan sesi ujian yang masih aktif.
         */
 
         $session = ExamSession::where('exam_schedule_id', $schedule->id)
@@ -92,7 +112,6 @@ class ExamController extends Controller
                     ->with('error', 'Sesi ujian Anda sedang dikunci. Hubungi pengawas.');
             }
 
-            // Sesi sudah dibuka oleh Pengawas.
             // Lanjutkan sesi lama, jangan membuat sesi baru.
             return $this->showExam($session);
         }
@@ -102,12 +121,6 @@ class ExamController extends Controller
         | VALIDASI JADWAL UNTUK SISWA YANG BELUM MEMILIKI SESI
         |--------------------------------------------------------------------------
         */
-
-        if (in_array($schedule->status, ['completed', 'cancelled'])) {
-            return redirect()
-                ->route('siswa.exam-room')
-                ->with('error', 'Jadwal ujian sudah selesai atau dibatalkan.');
-        }
 
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $now = Carbon::now($timezone);
@@ -491,7 +504,7 @@ class ExamController extends Controller
 
     /**
      * Melaporkan pelanggaran ketika siswa meninggalkan halaman ujian.
-     * Sesi otomatis dikunci dan harus dibuka oleh pengawas.
+     * Sesi otomatis dikunci setelah mencapai batas pelanggaran.
      */
     public function reportViolation(Request $request, $sessionId)
     {
@@ -519,10 +532,16 @@ class ExamController extends Controller
             ], 403);
         }
 
+        $violationLimit = max(
+            1,
+            (int) Setting::getValue('violation_limit', 3)
+        );
+
         $result = DB::transaction(function () use (
             $sessionId,
             $student,
-            $validated
+            $validated,
+            $violationLimit
         ) {
             $session = ExamSession::where('id', $sessionId)
                 ->where('student_id', $student->id)
@@ -537,10 +556,23 @@ class ExamController extends Controller
                 ];
             }
 
+            if ($session->is_locked) {
+                return [
+                    'success' => true,
+                    'locked' => true,
+                    'already_locked' => true,
+                    'violation_count' => (int) $session->violation_count,
+                    'violation_limit' => $violationLimit,
+                    'message' => 'Sesi ujian sudah dikunci. Hubungi pengawas.',
+                ];
+            }
+
             $session->violation_count =
                 (int) $session->violation_count + 1;
 
-            if (!$session->is_locked) {
+            $shouldLock = $session->violation_count >= $violationLimit;
+
+            if ($shouldLock) {
                 $session->is_locked = true;
                 $session->locked_at = Carbon::now();
 
@@ -553,10 +585,17 @@ class ExamController extends Controller
 
             return [
                 'success' => true,
-                'locked' => true,
+                'locked' => $shouldLock,
                 'event_type' => $validated['event_type'],
-                'violation_count' => $session->violation_count,
-                'message' => 'Sesi ujian dikunci karena siswa meninggalkan halaman ujian.',
+                'violation_count' => (int) $session->violation_count,
+                'violation_limit' => $violationLimit,
+                'remaining_violations' => max(
+                    0,
+                    $violationLimit - (int) $session->violation_count
+                ),
+                'message' => $shouldLock
+                    ? 'Batas pelanggaran tercapai. Sesi ujian Anda dikunci. Hubungi pengawas.'
+                    : 'Pelanggaran tercatat. Silakan kembali ke halaman ujian.',
             ];
         });
 
@@ -565,7 +604,6 @@ class ExamController extends Controller
 
     /**
      * Mengecek status sesi ujian siswa.
-     * Digunakan oleh halaman ujian untuk mengetahui apakah sesi dikunci.
      */
     public function examStatus($sessionId)
     {

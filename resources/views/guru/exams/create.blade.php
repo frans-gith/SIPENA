@@ -14,6 +14,7 @@
     }
 
     $selectedBank = old('question_bank_id');
+    $defaultExamDuration = $defaultExamDuration ?? 60;
 @endphp
 
 <style>
@@ -179,6 +180,33 @@
         margin-bottom: 18px;
     }
 
+    .exam-category-info {
+        padding: 13px 15px;
+        border-radius: 9px;
+        background: #f5f7fb;
+        border: 1px solid #e7ebf2;
+        color: #536078;
+        font-size: 11px;
+        line-height: 1.7;
+        margin-top: 3px;
+    }
+
+    .exam-category-info strong {
+        color: #263248;
+    }
+
+    .exam-category-info.asas {
+        background: #eff6ff;
+        border-color: #d7e6ff;
+        color: #3157a4;
+    }
+
+    .exam-category-info.trial {
+        background: #f8f7ff;
+        border-color: #e7e2ff;
+        color: #6655a5;
+    }
+
     .exam-bank-info {
         display: none;
         padding: 13px 15px;
@@ -314,11 +342,51 @@
                                 name="title"
                                 class="exam-input"
                                 value="{{ old('title') }}"
-                                placeholder="Contoh: Penilaian Akhir Semester Biologi"
+                                placeholder="Contoh: ASAS Gasal Informatika"
                                 required
                             >
 
                             @error('title')
+                                <div class="exam-error">{{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        {{-- KATEGORI PAKET --}}
+                        <div class="exam-field full">
+                            <label>Kategori Paket Ujian <span>*</span></label>
+
+                            <select
+                                name="package_type"
+                                id="package_type"
+                                class="exam-select"
+                                required
+                            >
+                                <option
+                                    value="uji_coba"
+                                    {{ old('package_type', 'uji_coba') === 'uji_coba' ? 'selected' : '' }}
+                                >
+                                    Uji Coba
+                                </option>
+
+                                <option
+                                    value="asas"
+                                    {{ old('package_type') === 'asas' ? 'selected' : '' }}
+                                >
+                                    ASAS
+                                </option>
+                            </select>
+
+                            <div
+                                class="exam-category-info trial"
+                                id="category-info"
+                            >
+                                <strong>Uji Coba</strong>
+                                <br>
+                                Paket ini digunakan untuk latihan, simulasi, atau pengujian sistem.
+                                Paket kategori ini tidak akan ditawarkan sebagai paket ASAS pada jadwal impor ASAS.
+                            </div>
+
+                            @error('package_type')
                                 <div class="exam-error">{{ $message }}</div>
                             @enderror
                         </div>
@@ -376,6 +444,7 @@
                                 name="question_bank_id"
                                 id="question_bank_id"
                                 class="exam-select"
+                                data-old-bank="{{ $selectedBank }}"
                                 required
                             >
                                 <option value="">Pilih Bank Soal</option>
@@ -444,9 +513,14 @@
                                 class="exam-input"
                                 min="1"
                                 max="600"
-                                value="{{ old('duration_minutes', 60) }}"
+                                value="{{ old('duration_minutes', $defaultExamDuration) }}"
                                 required
                             >
+
+                            <div class="exam-hint">
+                                Durasi awal mengikuti pengaturan Admin ({{ $defaultExamDuration }} menit).
+                                Guru tetap dapat mengubah durasi sesuai kebutuhan ujian.
+                            </div>
 
                             @error('duration_minutes')
                                 <div class="exam-error">{{ $message }}</div>
@@ -609,13 +683,44 @@ document.addEventListener('DOMContentLoaded', function () {
     const bankInfoName = document.getElementById('bank-info-name');
     const bankInfoCount = document.getElementById('bank-info-count');
 
+    const categorySelect = document.getElementById('package_type');
+    const categoryInfo = document.getElementById('category-info');
+
+    if (categorySelect && categoryInfo) {
+
+        function updateCategoryInfo() {
+
+            if (categorySelect.value === 'asas') {
+
+                categoryInfo.className = 'exam-category-info asas';
+
+                categoryInfo.innerHTML =
+                    '<strong>ASAS</strong><br>' +
+                    'Paket ini ditujukan untuk Asesmen Sumatif Akhir Semester. ' +
+                    'Paket ASAS akan tersedia untuk dipilih pada pengaturan jadwal impor ASAS.';
+
+            } else {
+
+                categoryInfo.className = 'exam-category-info trial';
+
+                categoryInfo.innerHTML =
+                    '<strong>Uji Coba</strong><br>' +
+                    'Paket ini digunakan untuk latihan, simulasi, atau pengujian sistem. ' +
+                    'Paket kategori ini tidak akan ditawarkan sebagai paket ASAS pada jadwal impor ASAS.';
+
+            }
+        }
+
+        categorySelect.addEventListener('change', updateCategoryInfo);
+        updateCategoryInfo();
+    }
+
     if (!subjectSelect || !bankSelect) {
         return;
     }
 
     const allOptions = Array.from(bankSelect.options).slice(1);
 
-    // Nilai Bank Soal lama disimpan pada atribut HTML.
     const oldBank = bankSelect.getAttribute('data-old-bank') || '';
 
     function updateBankInfo() {
@@ -662,14 +767,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         });
 
-        // Pertahankan pilihan sebelumnya jika masih sesuai mata pelajaran.
-        let bankToSelect = '';
-
-        if (previousBank) {
-            bankToSelect = previousBank;
-        } else if (oldBank) {
-            bankToSelect = oldBank;
-        }
+        let bankToSelect = previousBank || oldBank;
 
         const matchingOption = allOptions.find(function (option) {
             return option.value === bankToSelect &&
@@ -707,7 +805,6 @@ document.addEventListener('DOMContentLoaded', function () {
         updateBankInfo();
     });
 
-    // Filter saat halaman pertama kali dibuka.
     filterBanks(false);
 
 });

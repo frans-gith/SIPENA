@@ -6,7 +6,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>@yield('title', 'Administrator SIPENA') - SIPENA</title>
+    <!-- FAVICON SIPENA -->
+    <link rel="icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
+<link rel="shortcut icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
+<link rel="apple-touch-icon" href="{{ asset('images/sipena-icon.png') }}">
+
+    @php
+        $schoolLogo = \App\Models\Setting::getValue('school_logo');
+        $applicationName = \App\Models\Setting::getValue('app_name', 'SIPENA');
+
+        $schoolLogoExists = $schoolLogo
+            && \Illuminate\Support\Facades\Storage::disk('public')->exists($schoolLogo);
+    @endphp
+
+    <title>@yield('title', 'Administrator ' . $applicationName) - {{ $applicationName }}</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -64,10 +77,12 @@
         .brand-logo {
             width: 43px;
             height: 43px;
+            min-width: 43px;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
+            overflow: hidden;
             border-radius: 12px;
             background: #4268c5;
             color: white;
@@ -75,10 +90,26 @@
             font-weight: 800;
         }
 
+        .brand-logo img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            padding: 4px;
+            background: white;
+        }
+
+        .brand-text {
+            min-width: 0;
+        }
+
         .brand-text strong {
             display: block;
             font-size: 17px;
             letter-spacing: 1px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .brand-text span {
@@ -342,12 +373,23 @@
     <aside class="admin-sidebar" id="adminSidebar">
 
         <div class="sidebar-brand">
-            <div class="brand-logo">S</div>
+
+            <div class="brand-logo">
+                @if($schoolLogoExists)
+                    <img
+                        src="{{ asset('storage/' . $schoolLogo) }}"
+                        alt="Logo Sekolah"
+                    >
+                @else
+                    <span>S</span>
+                @endif
+            </div>
 
             <div class="brand-text">
-                <strong>SIPENA</strong>
+                <strong>{{ $applicationName }}</strong>
                 <span>ADMINISTRATOR PANEL</span>
             </div>
+
         </div>
 
         <nav class="sidebar-menu">
@@ -388,12 +430,11 @@
 
             <div class="menu-label">PENGAWASAN UJIAN</div>
 
-            <!-- MONITORING UJIAN -->
-           <a href="{{ route('admin.monitoring.index') }}"
-            class="menu-link {{ request()->routeIs('admin.monitoring.*') ? 'active' : '' }}">
-             <span class="menu-icon">◷</span>
-                 Monitoring Ujian
-                </a>
+            <a href="{{ route('admin.monitoring.index') }}"
+               class="menu-link {{ request()->routeIs('admin.monitoring.*') ? 'active' : '' }}">
+                <span class="menu-icon">◷</span>
+                Monitoring Ujian
+            </a>
 
             <a href="{{ route('admin.results.index') }}" class="menu-link">
                 <span class="menu-icon">▧</span>
@@ -407,7 +448,8 @@
 
             <div class="menu-label">SISTEM</div>
 
-            <a href="#" class="menu-link">
+            <a href="{{ route('admin.settings.index') }}"
+               class="menu-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">
                 <span class="menu-icon">⚙</span>
                 Pengaturan
             </a>

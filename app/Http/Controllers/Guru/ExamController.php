@@ -8,6 +8,7 @@ use App\Models\ExamQuestion;
 use App\Models\Question;
 use App\Models\QuestionBank;
 use App\Models\Teacher;
+use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,17 @@ class ExamController extends Controller
     private function getTeacher()
     {
         return Teacher::where('user_id', Auth::id())->first();
+    }
+
+    /**
+     * Mengambil durasi ujian default dari Pengaturan Admin.
+     */
+    private function getDefaultExamDuration()
+    {
+        return max(
+            1,
+            min(600, (int) Setting::getValue('default_exam_duration', 60))
+        );
     }
 
     /**
@@ -110,10 +122,14 @@ class ExamController extends Controller
             ->where('is_active', true)
             ->first();
 
+        // Durasi awal dari Pengaturan Admin.
+        $defaultExamDuration = $this->getDefaultExamDuration();
+
         return view('guru.exams.create', compact(
             'subjects',
             'questionBanks',
-            'academicYear'
+            'academicYear',
+            'defaultExamDuration'
         ));
     }
 
@@ -126,6 +142,20 @@ class ExamController extends Controller
 
         if (!$teacher) {
             return back()->with('error', 'Data guru tidak ditemukan.');
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | DURASI DEFAULT
+        |--------------------------------------------------------------------------
+        | Jika Guru tidak mengirimkan durasi, gunakan pengaturan Admin.
+        | Jika Guru mengisi sendiri, gunakan nilai dari Guru.
+        */
+
+        if (!$request->filled('duration_minutes')) {
+            $request->merge([
+                'duration_minutes' => $this->getDefaultExamDuration(),
+            ]);
         }
 
         $validated = $request->validate([

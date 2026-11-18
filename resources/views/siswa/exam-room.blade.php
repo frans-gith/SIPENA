@@ -23,6 +23,7 @@
             color: #172033;
         }
 
+        /* TOPBAR */
         .topbar {
             min-height: 76px;
             background: #fff;
@@ -32,32 +33,38 @@
             justify-content: space-between;
             padding: 12px 7%;
             gap: 15px;
+            position: relative;
+            z-index: 10;
         }
 
+        /* BRAND LOGO SIPENA */
         .brand {
             display: flex;
             align-items: center;
-            gap: 12px;
-            font-size: 20px;
-            font-weight: 800;
-            letter-spacing: -0.5px;
+            min-width: 0;
         }
 
-        .brand-icon {
-            width: 40px;
-            height: 40px;
-            background: #2457d6;
-            color: white;
-            border-radius: 12px;
-            display: grid;
-            place-items: center;
-            font-weight: 800;
+        .brand-link {
+            display: inline-flex;
+            align-items: center;
+            text-decoration: none;
+            transition: transform .2s ease;
         }
 
-        .brand span {
-            color: #2457d6;
+        .brand-link:hover {
+            transform: translateY(-1px);
         }
 
+        .brand-logo {
+            display: block;
+            width: auto;
+            max-width: 175px;
+            height: 48px;
+            object-fit: contain;
+            object-position: left center;
+        }
+
+        /* STUDENT PROFILE */
         .student {
             display: flex;
             align-items: center;
@@ -67,6 +74,7 @@
         .avatar {
             width: 40px;
             height: 40px;
+            flex-shrink: 0;
             border-radius: 50%;
             display: grid;
             place-items: center;
@@ -85,12 +93,14 @@
             font-size: 11px;
         }
 
+        /* MAIN CONTAINER */
         .container {
             max-width: 1050px;
             margin: 55px auto;
             padding: 0 22px;
         }
 
+        /* WELCOME */
         .welcome {
             margin-bottom: 30px;
         }
@@ -129,6 +139,7 @@
             font-weight: 700;
         }
 
+        /* NOTICE */
         .notice {
             background: #fff;
             border: 1px solid #e8edf5;
@@ -137,6 +148,7 @@
             display: flex;
             gap: 17px;
             margin-bottom: 30px;
+            box-shadow: 0 5px 18px rgba(30, 60, 120, .025);
         }
 
         .notice-icon {
@@ -162,6 +174,7 @@
             line-height: 1.7;
         }
 
+        /* SECTION HEADING */
         .section-heading {
             display: flex;
             align-items: center;
@@ -179,6 +192,7 @@
             font-size: 12px;
         }
 
+        /* SCHEDULE */
         .schedule-list {
             display: flex;
             flex-direction: column;
@@ -191,6 +205,7 @@
             border-radius: 17px;
             padding: 23px;
             transition: .2s ease;
+            box-shadow: 0 5px 18px rgba(30, 60, 120, .025);
         }
 
         .schedule-card:hover {
@@ -229,6 +244,7 @@
             line-height: 1.6;
         }
 
+        /* STATUS */
         .status {
             display: inline-flex;
             align-items: center;
@@ -270,6 +286,7 @@
             color: #2457d6;
         }
 
+        /* SCHEDULE DETAILS */
         .schedule-details {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
@@ -292,6 +309,7 @@
             font-weight: 700;
         }
 
+        /* SCHEDULE FOOTER */
         .schedule-footer {
             display: flex;
             justify-content: space-between;
@@ -310,6 +328,7 @@
             color: #26334b;
         }
 
+        /* BUTTON */
         .exam-button {
             display: inline-flex;
             align-items: center;
@@ -359,6 +378,7 @@
             background: #116b3c;
         }
 
+        /* EMPTY STATE */
         .empty-state {
             background: #fff;
             border: 1px solid #e8edf5;
@@ -392,6 +412,7 @@
             margin: auto;
         }
 
+        /* LOGOUT */
         .logout {
             border: 0;
             background: #fff1f1;
@@ -402,13 +423,31 @@
             font-size: 12px;
             font-weight: 700;
             cursor: pointer;
+            transition: .2s ease;
         }
 
+        .logout:hover {
+            background: #ffe2e2;
+        }
+
+        /* FOOTER */
         .footer {
             text-align: center;
             color: #a0a9b8;
             font-size: 11px;
             padding: 35px 15px;
+        }
+
+        /* TABLET */
+        @media (max-width: 900px) {
+            .topbar {
+                padding-left: 4%;
+                padding-right: 4%;
+            }
+
+            .container {
+                max-width: 100%;
+            }
         }
 
         @media (max-width: 700px) {
@@ -427,25 +466,61 @@
             }
         }
 
+        /* MOBILE */
         @media (max-width: 600px) {
             .topbar {
-                padding: 12px 18px;
+                min-height: 66px;
+                padding: 10px 18px;
+            }
+
+            .brand-logo {
+                max-width: 145px;
+                height: 42px;
+            }
+
+            .student {
+                gap: 8px;
             }
 
             .student-info {
                 display: none;
             }
 
+            .avatar {
+                width: 34px;
+                height: 34px;
+            }
+
+            .logout {
+                padding: 9px 11px;
+                font-size: 11px;
+            }
+
             .container {
                 margin-top: 35px;
+                padding: 0 16px;
             }
 
             .welcome h1 {
                 font-size: 25px;
             }
 
+            .welcome p {
+                font-size: 13px;
+            }
+
             .notice {
                 padding: 18px;
+                gap: 12px;
+            }
+
+            .notice-icon {
+                width: 38px;
+                height: 38px;
+            }
+
+            .notice p {
+                font-size: 12px;
             }
 
             .section-heading {
@@ -453,9 +528,28 @@
                 flex-direction: column;
             }
 
+            .schedule-card {
+                padding: 18px;
+            }
+
             .schedule-footer form,
             .schedule-footer .exam-button {
                 width: 100%;
+            }
+
+            .footer {
+                padding: 25px 15px;
+            }
+        }
+
+        @media (max-width: 380px) {
+            .brand-logo {
+                max-width: 125px;
+                height: 38px;
+            }
+
+            .schedule-details {
+                gap: 16px 8px;
             }
         }
     </style>
@@ -465,11 +559,18 @@
 
 <header class="topbar">
 
+    {{-- BRAND LOGO SIPENA --}}
     <div class="brand">
-        <div class="brand-icon">S</div>
-        <div>SIPENA<span>.</span></div>
+        <a href="{{ route('siswa.exam-room') }}" class="brand-link">
+            <img
+                src="{{ asset('images/sipena-icon.png') }}"
+                alt="Logo SIPENA"
+                class="brand-logo"
+            >
+        </a>
     </div>
 
+    {{-- PROFIL SISWA --}}
     <div class="student">
 
         <div class="student-info">
@@ -492,6 +593,7 @@
 
 <main class="container">
 
+    {{-- WELCOME --}}
     <section class="welcome">
 
         <small>Ruang Peserta Ujian</small>
@@ -510,6 +612,7 @@
 
     </section>
 
+    {{-- INFORMASI UJIAN --}}
     <section class="notice">
 
         <div class="notice-icon">ⓘ</div>
@@ -527,6 +630,7 @@
 
     </section>
 
+    {{-- JADWAL UJIAN --}}
     <div class="section-heading">
 
         <h2>Jadwal Ujian Saya</h2>
@@ -626,6 +730,7 @@
 
                     </div>
 
+                    {{-- DETAIL JADWAL --}}
                     <div class="schedule-details">
 
                         <div class="detail-item">
@@ -669,6 +774,7 @@
 
                     </div>
 
+                    {{-- FOOTER JADWAL --}}
                     <div class="schedule-footer">
 
                         <div class="token-info">
@@ -803,6 +909,7 @@
 
     @else
 
+        {{-- EMPTY STATE --}}
         <section class="empty-state">
 
             <div class="empty-icon">▤</div>

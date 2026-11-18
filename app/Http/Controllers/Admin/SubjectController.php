@@ -10,6 +10,9 @@ use Illuminate\Validation\Rule;
 
 class SubjectController extends Controller
 {
+    /**
+     * Memastikan hanya admin yang dapat mengakses controller.
+     */
     private function authorizeAdmin()
     {
         abort_unless(
@@ -19,53 +22,82 @@ class SubjectController extends Controller
     }
 
     /**
-     * Daftar mata pelajaran.
+     * Menampilkan daftar mata pelajaran.
      */
     public function index(Request $request)
     {
         $this->authorizeAdmin();
+
+        // Pilihan jumlah data per halaman.
+        $allowedPerPage = [15, 30, 50, 100];
+
+        $perPage = (int) $request->input('per_page', 50);
+
+        if (!in_array($perPage, $allowedPerPage, true)) {
+            $perPage = 50;
+        }
 
         $query = DB::table('subjects')
             ->select('subjects.*')
             ->selectSub(function ($q) {
                 $q->from('teacher_subject')
                     ->selectRaw('COUNT(*)')
-                    ->whereColumn('teacher_subject.subject_id', 'subjects.id');
+                    ->whereColumn(
+                        'teacher_subject.subject_id',
+                        'subjects.id'
+                    );
             }, 'teachers_count');
 
+        // Pencarian berdasarkan nama atau kode.
         if ($request->filled('search')) {
             $search = $request->search;
 
             $query->where(function ($q) use ($search) {
-                $q->where('subjects.name', 'like', "%{$search}%")
-                    ->orWhere('subjects.code', 'like', "%{$search}%");
+                $q->where(
+                    'subjects.name',
+                    'like',
+                    "%{$search}%"
+                )->orWhere(
+                    'subjects.code',
+                    'like',
+                    "%{$search}%"
+                );
             });
         }
 
+        // Mengambil data dengan pagination.
         $subjects = $query
             ->orderBy('subjects.name')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
+        // Statistik keseluruhan.
         $totalSubjects = DB::table('subjects')->count();
+
         $totalAssignments = DB::table('teacher_subject')->count();
 
         return view('admin.subjects.index', compact(
             'subjects',
             'totalSubjects',
-            'totalAssignments'
+            'totalAssignments',
+            'perPage'
         ));
     }
 
     /**
-     * Form tambah mata pelajaran.
+     * Menampilkan form tambah mata pelajaran.
      */
     public function create()
     {
         $this->authorizeAdmin();
 
         $teachers = DB::table('teachers')
-            ->leftJoin('users', 'users.id', '=', 'teachers.user_id')
+            ->leftJoin(
+                'users',
+                'users.id',
+                '=',
+                'teachers.user_id'
+            )
             ->select(
                 'teachers.id',
                 'teachers.full_name',
@@ -79,18 +111,41 @@ class SubjectController extends Controller
     }
 
     /**
-     * Simpan mata pelajaran baru.
+     * Menyimpan mata pelajaran baru.
      */
     public function store(Request $request)
     {
         $this->authorizeAdmin();
 
         $validated = $request->validate([
-            'code' => ['required', 'string', 'max:50', 'unique:subjects,code'],
-            'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'teacher_ids' => ['nullable', 'array'],
-            'teacher_ids.*' => ['integer', 'distinct', 'exists:teachers,id'],
+            'code' => [
+                'required',
+                'string',
+                'max:50',
+                'unique:subjects,code',
+            ],
+
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+
+            'description' => [
+                'nullable',
+                'string',
+            ],
+
+            'teacher_ids' => [
+                'nullable',
+                'array',
+            ],
+
+            'teacher_ids.*' => [
+                'integer',
+                'distinct',
+                'exists:teachers,id',
+            ],
         ], [
             'code.required' => 'Kode mata pelajaran wajib diisi.',
             'code.unique' => 'Kode mata pelajaran sudah digunakan.',
@@ -98,6 +153,7 @@ class SubjectController extends Controller
         ]);
 
         DB::transaction(function () use ($validated) {
+
             $subjectId = DB::table('subjects')->insertGetId([
                 'code' => strtoupper($validated['code']),
                 'name' => $validated['name'],
@@ -118,7 +174,7 @@ class SubjectController extends Controller
     }
 
     /**
-     * Detail mata pelajaran.
+     * Menampilkan detail mata pelajaran.
      */
     public function show($id)
     {
@@ -130,9 +186,20 @@ class SubjectController extends Controller
 
         abort_unless($subject, 404);
 
+        // Mengambil semua Guru pengampu.
         $teachers = DB::table('teacher_subject')
-            ->join('teachers', 'teachers.id', '=', 'teacher_subject.teacher_id')
-            ->leftJoin('users', 'users.id', '=', 'teachers.user_id')
+            ->join(
+                'teachers',
+                'teachers.id',
+                '=',
+                'teacher_subject.teacher_id'
+            )
+            ->leftJoin(
+                'users',
+                'users.id',
+                '=',
+                'teachers.user_id'
+            )
             ->where('teacher_subject.subject_id', $id)
             ->select(
                 'teachers.id',
@@ -144,6 +211,7 @@ class SubjectController extends Controller
             ->orderBy('teachers.full_name')
             ->get();
 
+        // Menghitung bank soal.
         $totalQuestionBanks = DB::table('question_banks')
             ->where('subject_id', $id)
             ->count();
@@ -156,7 +224,7 @@ class SubjectController extends Controller
     }
 
     /**
-     * Form edit mata pelajaran.
+     * Menampilkan form edit mata pelajaran.
      */
     public function edit($id)
     {
@@ -169,7 +237,12 @@ class SubjectController extends Controller
         abort_unless($subject, 404);
 
         $teachers = DB::table('teachers')
-            ->leftJoin('users', 'users.id', '=', 'teachers.user_id')
+            ->leftJoin(
+                'users',
+                'users.id',
+                '=',
+                'teachers.user_id'
+            )
             ->select(
                 'teachers.id',
                 'teachers.full_name',
@@ -179,6 +252,7 @@ class SubjectController extends Controller
             ->orderBy('teachers.full_name')
             ->get();
 
+        // Guru yang sudah ditugaskan.
         $selectedTeachers = DB::table('teacher_subject')
             ->where('subject_id', $id)
             ->pluck('teacher_id')
@@ -192,7 +266,7 @@ class SubjectController extends Controller
     }
 
     /**
-     * Perbarui mata pelajaran.
+     * Memperbarui data mata pelajaran.
      */
     public function update(Request $request, $id)
     {
@@ -211,10 +285,28 @@ class SubjectController extends Controller
                 'max:50',
                 Rule::unique('subjects', 'code')->ignore($id),
             ],
-            'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'teacher_ids' => ['nullable', 'array'],
-            'teacher_ids.*' => ['integer', 'distinct', 'exists:teachers,id'],
+
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+
+            'description' => [
+                'nullable',
+                'string',
+            ],
+
+            'teacher_ids' => [
+                'nullable',
+                'array',
+            ],
+
+            'teacher_ids.*' => [
+                'integer',
+                'distinct',
+                'exists:teachers,id',
+            ],
         ], [
             'code.required' => 'Kode mata pelajaran wajib diisi.',
             'code.unique' => 'Kode mata pelajaran sudah digunakan.',
@@ -222,6 +314,7 @@ class SubjectController extends Controller
         ]);
 
         DB::transaction(function () use ($validated, $id) {
+
             DB::table('subjects')
                 ->where('id', $id)
                 ->update([
@@ -243,7 +336,7 @@ class SubjectController extends Controller
     }
 
     /**
-     * Hapus mata pelajaran.
+     * Menghapus mata pelajaran.
      */
     public function destroy($id)
     {
@@ -255,6 +348,7 @@ class SubjectController extends Controller
 
         abort_unless($subject, 404);
 
+        // Mencegah penghapusan jika sudah digunakan bank soal.
         $usedByQuestionBanks = DB::table('question_banks')
             ->where('subject_id', $id)
             ->exists();
@@ -267,6 +361,7 @@ class SubjectController extends Controller
         }
 
         DB::transaction(function () use ($id) {
+
             DB::table('teacher_subject')
                 ->where('subject_id', $id)
                 ->delete();
@@ -282,7 +377,9 @@ class SubjectController extends Controller
     }
 
     /**
-     * Sinkronisasi penugasan guru.
+     * Sinkronisasi Guru pengampu.
+     *
+     * Mendukung satu mata pelajaran dengan beberapa Guru.
      */
     private function syncTeachers($subjectId, array $teacherIds)
     {
@@ -291,6 +388,7 @@ class SubjectController extends Controller
             ->delete();
 
         foreach (array_unique($teacherIds) as $teacherId) {
+
             DB::table('teacher_subject')->insert([
                 'teacher_id' => $teacherId,
                 'subject_id' => $subjectId,

@@ -14,6 +14,7 @@ class Exam extends Model
         'question_bank_id',
         'teacher_id',
         'title',
+        'package_type',
         'description',
         'duration_minutes',
         'total_questions',
@@ -62,3 +63,4 @@ class Exam extends Model
         return $this->hasMany(ExamSchedule::class);
     }
 }
+

@@ -8,14 +8,14 @@ use Illuminate\Support\Facades\Auth;
 
 class ExamMonitoringController extends Controller
 {
-    protected $monitoring;
+    protected ExamMonitoringService $monitoring;
 
     public function __construct(ExamMonitoringService $monitoring)
     {
         $this->monitoring = $monitoring;
     }
 
-    private function authorizeAdmin()
+    private function authorizeAdmin(): void
     {
         abort_unless(
             Auth::check() && Auth::user()->role === 'admin',
@@ -24,6 +24,9 @@ class ExamMonitoringController extends Controller
         );
     }
 
+    /**
+     * Halaman utama monitoring seluruh jadwal ujian.
+     */
     public function index()
     {
         $this->authorizeAdmin();
@@ -31,20 +34,27 @@ class ExamMonitoringController extends Controller
         $schedules = $this->monitoring->getSchedules();
         $summary = $this->monitoring->getSummary();
 
-        return view('admin.monitoring.index', compact(
-            'schedules',
-            'summary'
-        ));
+        return view(
+            'admin.monitoring.index',
+            compact('schedules', 'summary')
+        );
     }
 
+    /**
+     * Detail monitoring satu jadwal ujian.
+     */
     public function show($id)
     {
         $this->authorizeAdmin();
 
-        $schedule = $this->monitoring->getScheduleDetail($id);
+        $data = $this->monitoring->getScheduleDetail($id);
 
-        abort_if(!$schedule, 404, 'Jadwal ujian tidak ditemukan.');
+        abort_if(
+            !$data,
+            404,
+            'Jadwal ujian tidak ditemukan.'
+        );
 
-        return view('admin.monitoring.detail', compact('schedule'));
+        return view('admin.monitoring.detail', $data);
     }
 }

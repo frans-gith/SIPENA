@@ -4,6 +4,25 @@
 @section('title', 'Monitoring Ujian')
 
 @section('content')
+
+@php
+    $schedules = $schedules ?? collect();
+
+    $summary = $summary ?? [
+        'total_schedules' => 0,
+        'total_students' => 0,
+        'ongoing' => 0,
+        'finished' => 0,
+        'locked' => 0,
+    ];
+
+    $totalSchedules = $summary['total_schedules'] ?? $schedules->count();
+    $totalStudents = $summary['total_students'] ?? 0;
+    $ongoingSchedules = $summary['ongoing'] ?? 0;
+    $finishedSchedules = $summary['finished'] ?? 0;
+    $lockedStudents = $summary['locked'] ?? 0;
+@endphp
+
 <div class="monitoring-page">
 
     {{-- HEADER --}}
@@ -26,18 +45,18 @@
         <div class="stat-card">
             <div class="stat-icon blue">📋</div>
             <div>
-                <span>Total Sesi Ujian</span>
-                <strong>{{ number_format($totalSessions) }}</strong>
-                <small>Seluruh sesi tercatat</small>
+                <span>Total Jadwal Ujian</span>
+                <strong>{{ number_format($totalSchedules) }}</strong>
+                <small>Seluruh jadwal tercatat</small>
             </div>
         </div>
 
         <div class="stat-card">
             <div class="stat-icon orange">⏳</div>
             <div>
-                <span>Sedang Mengerjakan</span>
-                <strong>{{ number_format($ongoingSessions) }}</strong>
-                <small>Sesi belum dikumpulkan</small>
+                <span>Sedang Berlangsung</span>
+                <strong>{{ number_format($ongoingSchedules) }}</strong>
+                <small>Jadwal sedang aktif</small>
             </div>
         </div>
 
@@ -45,40 +64,40 @@
             <div class="stat-icon green">✓</div>
             <div>
                 <span>Sudah Selesai</span>
-                <strong>{{ number_format($completedSessions) }}</strong>
-                <small>Ujian telah dikumpulkan</small>
+                <strong>{{ number_format($finishedSchedules) }}</strong>
+                <small>Jadwal telah selesai</small>
             </div>
         </div>
 
         <div class="stat-card">
-            <div class="stat-icon gray">○</div>
+            <div class="stat-icon gray">👥</div>
             <div>
-                <span>Belum Dimulai</span>
-                <strong>{{ number_format($notStartedSessions) }}</strong>
-                <small>Sesi belum dimulai</small>
+                <span>Total Peserta</span>
+                <strong>{{ number_format($totalStudents) }}</strong>
+                <small>Siswa yang memiliki sesi ujian</small>
             </div>
         </div>
 
         <div class="stat-card">
             <div class="stat-icon red">⚠</div>
             <div>
-                <span>Total Pelanggaran</span>
-                <strong>{{ number_format($totalViolations) }}</strong>
-                <small>Seluruh pelanggaran tercatat</small>
+                <span>Siswa Terkunci</span>
+                <strong>{{ number_format($lockedStudents) }}</strong>
+                <small>Sesi ujian yang terkunci</small>
             </div>
         </div>
 
     </div>
 
     {{-- INFORMASI --}}
-    @if($totalSessions == 0)
+    @if($schedules->isEmpty())
         <div class="empty-notice">
             <div class="notice-icon">ℹ️</div>
             <div>
-                <strong>Belum ada aktivitas ujian</strong>
+                <strong>Belum ada jadwal ujian</strong>
                 <p>
-                    Belum terdapat sesi ujian yang tercatat.
-                    Data monitoring akan muncul ketika siswa mulai mengerjakan ujian.
+                    Belum terdapat jadwal ujian yang tercatat.
+                    Jadwal monitoring akan muncul setelah jadwal ujian dibuat.
                 </p>
             </div>
         </div>
@@ -89,60 +108,14 @@
 
         <div class="card-heading">
             <div>
-                <h2>Aktivitas Siswa</h2>
-                <p>Daftar sesi ujian, progres jawaban, dan aktivitas siswa.</p>
+                <h2>Daftar Jadwal Ujian</h2>
+                <p>Pantau jadwal, jumlah peserta, dan status pengawasan setiap ujian.</p>
             </div>
 
             <span class="total-badge">
-                {{ $sessions->total() }} Sesi
+                {{ $schedules->count() }} Jadwal
             </span>
         </div>
-
-        {{-- PENCARIAN DAN FILTER --}}
-        <form action="{{ route('admin.monitoring.index') }}"
-              method="GET"
-              class="filter-form">
-
-            <div class="search-box">
-                <span>⌕</span>
-                <input
-                    type="text"
-                    name="search"
-                    value="{{ request('search') }}"
-                    placeholder="Cari nama siswa, NIPD, kelas, atau ujian..."
-                >
-            </div>
-
-            <select name="status" class="status-select">
-                <option value="">Semua Status</option>
-
-                <option value="ongoing"
-                    {{ request('status') == 'ongoing' ? 'selected' : '' }}>
-                    Sedang Mengerjakan
-                </option>
-
-                <option value="completed"
-                    {{ request('status') == 'completed' ? 'selected' : '' }}>
-                    Sudah Selesai
-                </option>
-
-                <option value="not_started"
-                    {{ request('status') == 'not_started' ? 'selected' : '' }}>
-                    Belum Dimulai
-                </option>
-            </select>
-
-            <button type="submit" class="btn btn-primary">
-                Cari
-            </button>
-
-            @if(request()->hasAny(['search', 'status']))
-                <a href="{{ route('admin.monitoring.index') }}" class="btn btn-light">
-                    Reset
-                </a>
-            @endif
-
-        </form>
 
         {{-- TABEL --}}
         <div class="table-wrapper">
@@ -150,211 +123,163 @@
                 <thead>
                     <tr>
                         <th width="55">No.</th>
-                        <th>Identitas Siswa</th>
-                        <th>Ujian</th>
+                        <th>Informasi Ujian</th>
+                        <th>Kelas</th>
+                        <th>Tanggal</th>
                         <th>Status</th>
-                        <th>Progres Jawaban</th>
-                        <th>Waktu Mulai</th>
-                        <th>Aktivitas</th>
-                        <th>Pelanggaran</th>
-                        <th>Aktivitas Terakhir</th>
+                        <th>Total Peserta</th>
+                        <th>Siswa Terkunci</th>
+                        <th>Waktu Ujian</th>
+                        <th>Aksi</th>
                     </tr>
                 </thead>
 
                 <tbody>
-                    @forelse($sessions as $index => $session)
+                    @forelse($schedules as $index => $schedule)
 
                         @php
-                            if ($session->finished_at) {
-                                $status = 'completed';
-                                $statusLabel = 'Selesai';
-                            } elseif ($session->started_at) {
-                                $status = 'ongoing';
-                                $statusLabel = 'Sedang Mengerjakan';
-                            } else {
-                                $status = 'not_started';
-                                $statusLabel = 'Belum Dimulai';
-                            }
+                            $status = $schedule->monitoring_status ?? 'published';
 
-                            $totalQuestions = (int) ($session->total_questions ?? 0);
-                            $answered = (int) ($session->answered_count ?? 0);
-                            $violations = (int) ($session->violation_count ?? 0);
-
-                            $progress = $totalQuestions > 0
-                                ? min(100, round(($answered / $totalQuestions) * 100))
-                                : 0;
-
-                            $eventLabels = [
-                                'tab_switch' => 'Berpindah Tab',
-                                'page_exit' => 'Meninggalkan Halaman',
-                                'student_logout' => 'Keluar dari Akun',
-                                'exam_resumed' => 'Melanjutkan Ujian',
-                                'exam_started' => 'Memulai Ujian',
-                                'answer_saved' => 'Menyimpan Jawaban',
-                                'exam_submitted' => 'Mengumpulkan Ujian',
+                            $statusLabels = [
+                                'ongoing' => 'Sedang Berlangsung',
+                                'finished' => 'Selesai',
+                                'published' => 'Terjadwal',
+                                'cancelled' => 'Dibatalkan',
                             ];
 
-                            $latestEvent = $session->latest_event ?? null;
+                            $statusLabel = $statusLabels[$status] ?? 'Terjadwal';
 
-                            $latestEventLabel = $latestEvent
-                                ? ($eventLabels[$latestEvent] ?? ucwords(str_replace('_', ' ', $latestEvent)))
-                                : 'Belum ada aktivitas';
+                            $statusClass = match ($status) {
+                                'ongoing' => 'ongoing',
+                                'finished' => 'completed',
+                                'cancelled' => 'cancelled',
+                                default => 'not_started',
+                            };
 
-                            $isViolationEvent = in_array($latestEvent, [
-                                'tab_switch',
-                                'page_exit',
-                            ]);
+                            $totalParticipants = (int) ($schedule->total_students ?? 0);
+                            $lockedCount = (int) ($schedule->locked_count ?? 0);
                         @endphp
 
                         <tr>
+
                             {{-- NOMOR --}}
                             <td>
-                                {{ $sessions->firstItem() + $index }}
-                            </td>
-
-                            {{-- IDENTITAS SISWA --}}
-                            <td>
-                                <div class="student-info">
-                                    <strong>
-                                        {{ $session->full_name ?? 'Siswa tidak ditemukan' }}
-                                    </strong>
-
-                                    <span>
-                                        NIPD: {{ $session->nipd ?? '-' }}
-                                    </span>
-
-                                    <span>
-                                        Kelas: {{ $session->class_name ?? '-' }}
-                                    </span>
-                                </div>
+                                {{ $index + 1 }}
                             </td>
 
                             {{-- INFORMASI UJIAN --}}
                             <td>
-                                <div class="exam-info">
+                                <div class="student-info">
                                     <strong>
-                                        {{ $session->exam_title ?? 'Ujian tidak ditemukan' }}
+                                        {{ $schedule->exam_name ?? 'Ujian tidak ditemukan' }}
                                     </strong>
 
                                     <span>
-                                        {{ $totalQuestions }} Soal
-                                        ·
-                                        {{ $session->duration_minutes ?? 0 }} Menit
+                                        ID Jadwal: #{{ $schedule->id }}
                                     </span>
+
+                                    <span>
+                                        {{ $schedule->exam->duration ?? 0 }} Menit
+                                    </span>
+                                </div>
+                            </td>
+
+                            {{-- KELAS --}}
+                            <td>
+                                <div class="exam-info">
+                                    <strong>
+                                        {{ $schedule->class_name ?? '-' }}
+                                    </strong>
+
+                                    <span>Kelas Peserta</span>
+                                </div>
+                            </td>
+
+                            {{-- TANGGAL --}}
+                            <td>
+                                <div class="time-info">
+                                    @if($schedule->exam_date)
+                                        <strong>
+                                            {{ \Carbon\Carbon::parse($schedule->exam_date)->translatedFormat('d M Y') }}
+                                        </strong>
+                                    @else
+                                        <span class="muted">Belum ditentukan</span>
+                                    @endif
                                 </div>
                             </td>
 
                             {{-- STATUS --}}
                             <td>
-                                <span class="status-badge {{ $status }}">
+                                <span class="status-badge {{ $statusClass }}">
                                     <span class="status-dot"></span>
                                     {{ $statusLabel }}
                                 </span>
-
-                                @if($session->is_locked)
-                                    <span class="locked-label">
-                                        Terkunci
-                                    </span>
-                                @endif
                             </td>
 
-                            {{-- PROGRES JAWABAN --}}
-                            <td>
-                                <div class="progress-info">
-                                    <div class="progress-label">
-                                        <strong>
-                                            {{ $answered }}/{{ $totalQuestions }}
-                                        </strong>
-
-                                        <span>
-                                            {{ $progress }}%
-                                        </span>
-                                    </div>
-
-                                    <div class="progress-track">
-                                        <div
-                                            class="progress-fill"
-                                            @style(['width: ' . $progress . '%'])
-                                        ></div>
-                                    </div>
-                                </div>
-                            </td>
-
-                            {{-- WAKTU MULAI --}}
-                            <td>
-                                <div class="time-info">
-                                    @if($session->started_at)
-                                        <strong>
-                                            {{ \Carbon\Carbon::parse($session->started_at)->format('d/m/Y') }}
-                                        </strong>
-
-                                        <span>
-                                            {{ \Carbon\Carbon::parse($session->started_at)->format('H:i') }}
-                                        </span>
-                                    @else
-                                        <span class="muted">
-                                            Belum dimulai
-                                        </span>
-                                    @endif
-
-                                    @if($session->finished_at)
-                                        <span class="finished-time">
-                                            Selesai:
-                                            {{ \Carbon\Carbon::parse($session->finished_at)->format('H:i') }}
-                                        </span>
-                                    @endif
-                                </div>
-                            </td>
-
-                            {{-- JUMLAH AKTIVITAS --}}
+                            {{-- TOTAL PESERTA --}}
                             <td>
                                 <div class="activity-info">
                                     <strong>
-                                        {{ number_format($session->activity_count ?? 0) }}
+                                        {{ number_format($totalParticipants) }}
                                     </strong>
 
-                                    <span>Aktivitas</span>
+                                    <span>Peserta</span>
                                 </div>
                             </td>
 
-                            {{-- JUMLAH PELANGGARAN --}}
+                            {{-- SISWA TERKUNCI --}}
                             <td>
-                                @if($violations > 0)
+                                @if($lockedCount > 0)
                                     <span class="violation-badge danger">
-                                        ⚠ {{ number_format($violations) }}
+                                        🔒 {{ number_format($lockedCount) }}
+                                    </span>
+
+                                    <span class="violation-caption">
+                                        Perlu diperiksa
                                     </span>
                                 @else
                                     <span class="violation-badge safe">
                                         ✓ 0
                                     </span>
-                                @endif
 
-                                <span class="violation-caption">
-                                    {{ $violations > 0 ? 'Terdeteksi' : 'Tidak ada' }}
-                                </span>
+                                    <span class="violation-caption">
+                                        Tidak ada
+                                    </span>
+                                @endif
                             </td>
 
-                            {{-- AKTIVITAS TERAKHIR --}}
+                            {{-- WAKTU UJIAN --}}
                             <td>
-                                <div class="last-activity">
-                                    <span class="event-label {{ $isViolationEvent ? 'event-warning' : '' }}">
-                                        {{ $latestEventLabel }}
-                                    </span>
+                                <div class="time-info">
+                                    <strong>
+                                        {{ $schedule->start_time
+                                            ? \Carbon\Carbon::parse($schedule->start_time)->format('H:i')
+                                            : '-' }}
+                                        -
+                                        {{ $schedule->end_time
+                                            ? \Carbon\Carbon::parse($schedule->end_time)->format('H:i')
+                                            : '-' }}
+                                    </strong>
 
-                                    @if($session->latest_event_at)
-                                        <span class="event-time">
-                                            {{ \Carbon\Carbon::parse($session->latest_event_at)->format('d/m/Y H:i:s') }}
-                                        </span>
-                                    @else
-                                        <span class="event-time">
-                                            Belum ada catatan
-                                        </span>
-                                    @endif
+                                    <span>Waktu ujian</span>
                                 </div>
                             </td>
+
+                            {{-- AKSI --}}
+                            <td>
+                                <a
+                                    href="{{ route('admin.monitoring.show', $schedule->id) }}"
+                                    class="detail-button"
+                                >
+                                    Pantau Detail
+                                    <span>→</span>
+                                </a>
+                            </td>
+
                         </tr>
 
                     @empty
+
                         <tr>
                             <td colspan="9">
                                 <div class="empty-state">
@@ -365,19 +290,15 @@
                                     </strong>
 
                                     <p>
-                                        Belum ditemukan sesi ujian sesuai pencarian atau filter.
+                                        Jadwal ujian yang tersedia akan ditampilkan di sini.
                                     </p>
                                 </div>
                             </td>
                         </tr>
+
                     @endforelse
                 </tbody>
             </table>
-        </div>
-
-        {{-- PAGINATION --}}
-        <div class="pagination-wrapper">
-            {{ $sessions->links() }}
         </div>
 
     </div>
@@ -458,6 +379,7 @@
     background: #fff;
     border: 1px solid #e8edf3;
     border-radius: 14px;
+    min-width: 0;
 }
 
 .stat-icon {
@@ -572,78 +494,13 @@
     font-weight: 800;
 }
 
-.filter-form {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 20px;
-}
-
-.search-box {
-    display: flex;
-    align-items: center;
-    flex: 1;
-    gap: 10px;
-    padding: 0 13px;
-    border: 1px solid #dce3ec;
-    border-radius: 9px;
-}
-
-.search-box span {
-    font-size: 22px;
-    color: #94a3b8;
-}
-
-.search-box input {
-    width: 100%;
-    height: 43px;
-    border: 0;
-    outline: 0;
-    font-size: 13px;
-}
-
-.status-select {
-    height: 45px;
-    min-width: 175px;
-    padding: 0 12px;
-    border: 1px solid #dce3ec;
-    border-radius: 9px;
-    background: #fff;
-    color: #475569;
-    font-size: 12px;
-}
-
-.btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 11px 16px;
-    border: 0;
-    border-radius: 9px;
-    text-decoration: none;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.btn-primary {
-    background: #315fca;
-    color: #fff;
-}
-
-.btn-light {
-    background: #f1f5f9;
-    color: #475569;
-}
-
 .table-wrapper {
     overflow-x: auto;
 }
 
 table {
     width: 100%;
-    min-width: 1350px;
+    min-width: 1150px;
     border-collapse: collapse;
     text-align: left;
 }
@@ -677,8 +534,7 @@ tbody tr:last-child td {
 .student-info,
 .exam-info,
 .time-info,
-.activity-info,
-.last-activity {
+.activity-info {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -726,58 +582,11 @@ tbody tr:last-child td {
     color: #64748b;
 }
 
-.locked-label {
-    display: block;
-    margin-top: 5px;
+.status-badge.cancelled {
+    background: #fef2f2;
     color: #dc2626;
-    font-size: 10px;
-    font-weight: 800;
 }
 
-.progress-info {
-    min-width: 115px;
-}
-
-.progress-label {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 7px;
-}
-
-.progress-label strong {
-    color: #334155;
-    font-size: 11px;
-}
-
-.progress-label span {
-    color: #315fca;
-    font-size: 10px;
-    font-weight: 800;
-}
-
-.progress-track {
-    height: 7px;
-    overflow: hidden;
-    border-radius: 20px;
-    background: #e9eef5;
-}
-
-.progress-fill {
-    height: 100%;
-    border-radius: 20px;
-    background: #315fca;
-}
-
-.finished-time {
-    color: #15803d !important;
-}
-
-.muted {
-    color: #94a3b8;
-    font-style: italic;
-}
-
-/* PELANGGARAN */
 .violation-badge {
     display: inline-flex;
     align-items: center;
@@ -806,28 +615,30 @@ tbody tr:last-child td {
     font-size: 10px;
 }
 
-/* AKTIVITAS TERAKHIR */
-.event-label {
-    display: inline-flex;
-    width: fit-content;
-    max-width: 180px;
-    padding: 6px 8px;
-    border-radius: 7px;
-    background: #eff6ff;
-    color: #315fca;
-    font-size: 10px;
-    font-weight: 800;
-}
-
-.event-label.event-warning {
-    background: #fef2f2;
-    color: #dc2626;
-}
-
-.event-time {
+.muted {
     color: #94a3b8;
-    font-size: 10px;
+    font-style: italic;
+}
+
+.detail-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #315fca;
+    color: #fff !important;
+    text-decoration: none !important;
+    font-size: 11px;
+    font-weight: 700;
     white-space: nowrap;
+    transition: .2s;
+}
+
+.detail-button:hover {
+    background: #244ca8;
+    transform: translateY(-1px);
 }
 
 .empty-state {
@@ -851,29 +662,9 @@ tbody tr:last-child td {
     font-size: 12px;
 }
 
-.pagination-wrapper {
-    margin-top: 20px;
-}
-
-.pagination-wrapper svg {
-    width: 16px !important;
-    height: 16px !important;
-    max-width: 16px !important;
-    max-height: 16px !important;
-    display: inline-block !important;
-}
-
 @media(max-width: 1000px) {
     .stats-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .filter-form {
-        flex-wrap: wrap;
-    }
-
-    .search-box {
-        flex-basis: 100%;
     }
 }
 
@@ -889,10 +680,6 @@ tbody tr:last-child td {
 
     .content-card {
         padding: 16px;
-    }
-
-    .status-select {
-        flex: 1;
     }
 }
 </style>
