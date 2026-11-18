@@ -33,6 +33,37 @@
         font-size: 14px;
     }
 
+    .schedule-create-btn {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        padding: 11px 17px;
+        background: #2453b8;
+        color: #fff;
+        border: 1px solid #2453b8;
+        border-radius: 9px;
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: .2s ease;
+        box-shadow: 0 3px 8px rgba(36, 83, 184, .15);
+    }
+
+    .schedule-create-btn:hover {
+        background: #19449f;
+        border-color: #19449f;
+        color: #fff;
+        transform: translateY(-1px);
+        box-shadow: 0 5px 12px rgba(36, 83, 184, .2);
+    }
+
+    .schedule-create-btn svg {
+        width: 17px;
+        height: 17px;
+    }
+
     .schedule-card {
         background: #fff;
         border: 1px solid #e9edf3;
@@ -231,8 +262,16 @@
     }
 
     @media(max-width: 768px) {
+        .schedule-header {
+            align-items: flex-start;
+        }
+
         .schedule-header h2 {
             font-size: 20px;
+        }
+
+        .schedule-create-btn {
+            width: 100%;
         }
 
         .schedule-card {
@@ -255,6 +294,27 @@
                 Kelola jadwal ujian resmi sesuai mata pelajaran yang Anda ampu.
             </p>
         </div>
+
+        {{-- TOMBOL BUAT JADWAL MANUAL --}}
+        <a
+            href="{{ route('guru.schedules.create') }}"
+            class="schedule-create-btn"
+        >
+            <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                stroke-width="2"
+            >
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M12 5v14m7-7H5"
+                />
+            </svg>
+            Buat Jadwal
+        </a>
     </div>
 
     {{-- NOTIFIKASI --}}
