@@ -152,7 +152,7 @@ class RoomController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | DAFTAR RUANG DAN JADWAL IMPOR
+    | DAFTAR RUANG DAN JADWAL IMPOR + MANUAL GURU
     |--------------------------------------------------------------------------
     */
 
@@ -163,17 +163,69 @@ class RoomController extends Controller
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $today = Carbon::now($timezone)->toDateString();
 
+        /*
+        |--------------------------------------------------------------------------
+        | JADWAL IMPOR
+        |--------------------------------------------------------------------------
+        */
+
         $schedules = ExamTimetable::with([
             'subject',
             'classRoom',
             'examRoom',
-            'examSchedule.exam',
+            'examSchedule.exam.subject',
+            'examSchedule.classRoom',
             'examSchedule.examRoom',
-            'examSchedule.roomAssignments',
+            'examSchedule.roomAssignments.student.user',
         ])
             ->orderBy('exam_date')
             ->orderBy('start_time')
             ->get();
+
+        /*
+        |--------------------------------------------------------------------------
+        | IDENTIFIKASI JADWAL IMPOR YANG SUDAH TERHUBUNG
+        |--------------------------------------------------------------------------
+        */
+
+        $linkedScheduleIds = $schedules
+            ->pluck('exam_schedule_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        /*
+        |--------------------------------------------------------------------------
+        | JADWAL MANUAL GURU
+        |--------------------------------------------------------------------------
+        | Jadwal yang dibuat Guru melalui form manual tersimpan langsung
+        | di tabel exam_schedules.
+        |
+        | Jadwal yang sudah terhubung dengan exam_timetables tidak
+        | ditampilkan kembali di bagian jadwal manual agar tidak duplikat.
+        */
+
+        $manualSchedules = ExamSchedule::with([
+            'exam.subject',
+            'classRoom',
+            'examRoom',
+            'roomAssignments.student.user',
+        ])
+            ->when(
+                $linkedScheduleIds->isNotEmpty(),
+                function ($query) use ($linkedScheduleIds) {
+                    $query->whereNotIn('id', $linkedScheduleIds);
+                }
+            )
+            ->orderBy('exam_date')
+            ->orderBy('start_time')
+            ->get();
+
+        /*
+        |--------------------------------------------------------------------------
+        | TANGGAL YANG DIPILIH
+        |--------------------------------------------------------------------------
+        */
 
         if ($request->filled('date')) {
             $request->validate([
@@ -182,14 +234,29 @@ class RoomController extends Controller
 
             $selectedDate = $request->input('date');
         } else {
-            $nearestSchedule = $schedules->first(function ($item) use ($today) {
-                return Carbon::parse($item->exam_date)->toDateString() >= $today;
+            $allScheduleDates = $schedules
+                ->pluck('exam_date')
+                ->concat($manualSchedules->pluck('exam_date'))
+                ->filter()
+                ->map(function ($date) {
+                    return Carbon::parse($date)->toDateString();
+                })
+                ->unique()
+                ->sort()
+                ->values();
+
+            $nearestDate = $allScheduleDates->first(function ($date) use ($today) {
+                return $date >= $today;
             });
 
-            $selectedDate = $nearestSchedule
-                ? Carbon::parse($nearestSchedule->exam_date)->toDateString()
-                : $today;
+            $selectedDate = $nearestDate ?: $today;
         }
+
+        /*
+        |--------------------------------------------------------------------------
+        | DATA RUANG UJIAN
+        |--------------------------------------------------------------------------
+        */
 
         $rooms = ExamRoom::withCount([
             'members as student_assignments_count',
@@ -198,22 +265,29 @@ class RoomController extends Controller
             ->orderBy('name')
             ->get();
 
+        /*
+        |--------------------------------------------------------------------------
+        | PAKET UJIAN YANG TERSEDIA
+        |--------------------------------------------------------------------------
+        */
+
         $availableExams = Exam::with('subject')
             ->whereIn('status', ['published', 'active'])
             ->orderBy('title')
             ->get();
 
-        $linkedExamIds = $schedules
+        $additionalExamIds = $schedules
             ->pluck('examSchedule.exam_id')
+            ->merge($manualSchedules->pluck('exam_id'))
             ->filter()
             ->unique()
             ->values();
 
-        if ($linkedExamIds->isNotEmpty()) {
+        if ($additionalExamIds->isNotEmpty()) {
             $existingIds = $availableExams->pluck('id');
 
             $additionalExams = Exam::with('subject')
-                ->whereIn('id', $linkedExamIds)
+                ->whereIn('id', $additionalExamIds)
                 ->whereNotIn('id', $existingIds)
                 ->orderBy('title')
                 ->get();
@@ -224,8 +298,15 @@ class RoomController extends Controller
                 ->values();
         }
 
+        /*
+        |--------------------------------------------------------------------------
+        | KIRIM DATA KE BLADE
+        |--------------------------------------------------------------------------
+        */
+
         return view('pengawas.rooms.index', compact(
             'schedules',
+            'manualSchedules',
             'rooms',
             'availableExams',
             'selectedDate'
@@ -417,9 +498,6 @@ class RoomController extends Controller
 
             /*
              * Hubungkan jadwal impor dengan jadwal ujian.
-             *
-             * exam_room_id tetap null karena satu jadwal kelas
-             * dapat memiliki siswa di beberapa ruangan fisik.
              */
             $timetable->update([
                 'exam_schedule_id' => $schedule->id,
@@ -427,13 +505,7 @@ class RoomController extends Controller
             ]);
 
             /*
-             * SINKRONISASI OTOMATIS.
-             *
-             * Service membaca seluruh anggota permanen kelas
-             * dan menempatkan mereka sesuai ruangan masing-masing.
-             *
-             * Contoh:
-             * XI A -> Ruang 7 dan Ruang 9.
+             * Sinkronisasi otomatis berdasarkan ruangan permanen.
              */
             $createdAssignments = $assignmentService->synchronize($schedule);
         });
@@ -449,6 +521,61 @@ class RoomController extends Controller
             ->with(
                 'success',
                 "Jadwal berhasil dihubungkan. {$createdAssignments} penempatan siswa berhasil dibuat otomatis berdasarkan ruangan permanen."
+            );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | SINKRONISASI PESERTA JADWAL MANUAL GURU
+    |--------------------------------------------------------------------------
+    */
+
+    public function synchronizeSchedule(
+        $id,
+        ExamRoomAssignmentService $assignmentService
+    ) {
+        $this->authorizePengawas();
+
+        $createdAssignments = DB::transaction(function () use (
+            $id,
+            $assignmentService
+        ) {
+            $schedule = ExamSchedule::with('classRoom')
+                ->whereKey($id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            /*
+             * Pastikan jadwal bukan jadwal impor.
+             * Jadwal impor menggunakan proses addGroup().
+             */
+            $isImported = ExamTimetable::where(
+                'exam_schedule_id',
+                $schedule->id
+            )->exists();
+
+            if ($isImported) {
+                throw ValidationException::withMessages([
+                    'schedule' => 'Jadwal ini berasal dari jadwal impor. Gunakan proses sinkronisasi jadwal impor.',
+                ]);
+            }
+
+            /*
+             * Gunakan service sinkronisasi yang sama.
+             */
+            return $assignmentService->synchronize($schedule);
+        });
+
+        $schedule = ExamSchedule::findOrFail($id);
+
+        return redirect()
+            ->route('pengawas.rooms.index', [
+                'date' => Carbon::parse($schedule->exam_date)
+                    ->toDateString(),
+            ])
+            ->with(
+                'success',
+                "Sinkronisasi berhasil. {$createdAssignments} penempatan siswa baru berhasil dibuat berdasarkan ruangan permanen."
             );
     }
 
@@ -806,18 +933,19 @@ class RoomController extends Controller
             }
 
             $schedule = ExamSchedule::with('classRoom')
-                ->whereHas('roomAssignments', function ($query) use ($room) {
-                    $query->where('exam_room_id', $room->id);
-                })
-                ->orWhere(function ($query) use ($room, $validated) {
-                    $query->whereKey($validated['exam_schedule_id'])
-                        ->where('exam_room_id', $room->id);
-                })
-                ->findOrFail($validated['exam_schedule_id']);
+                ->whereKey($validated['exam_schedule_id'])
+                ->lockForUpdate()
+                ->firstOrFail();
 
             if (!in_array($schedule->status, ['scheduled', 'ongoing'], true)) {
                 throw ValidationException::withMessages([
                     'exam_schedule_id' => 'Penempatan siswa hanya dapat dilakukan pada jadwal aktif atau yang akan berlangsung.',
+                ]);
+            }
+
+            if (!$schedule->classRoom) {
+                throw ValidationException::withMessages([
+                    'exam_schedule_id' => 'Kelas pada jadwal ujian tidak ditemukan.',
                 ]);
             }
 

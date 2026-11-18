@@ -1,4 +1,3 @@
-
 <?php
 
 use Illuminate\Support\Facades\Route;
@@ -525,6 +524,12 @@ Route::middleware('auth')->group(function () {
             PengawasRoomController::class,
             'addGroup'
         ])->whereNumber('id')->name('rooms.groups.store');
+
+        // SINKRONISASI PESERTA JADWAL MANUAL GURU
+        Route::post('/rooms/schedules/{id}/synchronize', [
+            PengawasRoomController::class,
+            'synchronizeSchedule'
+        ])->whereNumber('id')->name('rooms.schedules.synchronize');
 
         Route::post('/rooms/{roomId}/students', [
             PengawasRoomController::class,

@@ -14,12 +14,13 @@
     );
 
     $allSchedules = collect($schedules ?? []);
+    $manualSchedules = collect($manualSchedules ?? []);
     $rooms = collect($rooms ?? []);
     $availableExams = collect($availableExams ?? []);
 
     /*
     |--------------------------------------------------------------------------
-    | FILTER JADWAL HARIAN
+    | FILTER JADWAL IMPOR HARIAN
     |--------------------------------------------------------------------------
     */
 
@@ -32,7 +33,36 @@
 
     /*
     |--------------------------------------------------------------------------
-    | JADWAL TANPA PAKET UJIAN VALID
+    | FILTER JADWAL MANUAL GURU HARIAN
+    |--------------------------------------------------------------------------
+    | Tetap digunakan untuk statistik dan kartu ruangan.
+    */
+
+    $dailyManualSchedules = $manualSchedules
+        ->filter(function ($item) use ($selectedDate) {
+            return $item->exam_date &&
+                Carbon::parse($item->exam_date)->toDateString() === $selectedDate;
+        })
+        ->values();
+
+    /*
+    |--------------------------------------------------------------------------
+    | SELURUH JADWAL MANUAL GURU
+    |--------------------------------------------------------------------------
+    | Tidak dibatasi tanggal agar jadwal yang sudah lewat tetap terlihat.
+    */
+
+    $visibleManualSchedules = $manualSchedules
+        ->sortBy(function ($item) {
+            return Carbon::parse($item->exam_date)->format('Y-m-d')
+                . ' '
+                . $item->start_time;
+        })
+        ->values();
+
+    /*
+    |--------------------------------------------------------------------------
+    | JADWAL IMPOR TANPA PAKET UJIAN VALID
     |--------------------------------------------------------------------------
     */
 
@@ -45,7 +75,7 @@
 
     /*
     |--------------------------------------------------------------------------
-    | JADWAL SUDAH TERHUBUNG TETAPI BELUM DISINKRONKAN
+    | JADWAL IMPOR SUDAH TERHUBUNG TETAPI BELUM DISINKRONKAN
     |--------------------------------------------------------------------------
     */
 
@@ -64,15 +94,29 @@
 
     /*
     |--------------------------------------------------------------------------
-    | STATISTIK
+    | STATISTIK JADWAL IMPOR DAN MANUAL
     |--------------------------------------------------------------------------
     */
+
+    $manualOngoingCount = $dailyManualSchedules
+        ->where('status', 'ongoing')
+        ->count();
+
+    $manualFinishedCount = $dailyManualSchedules
+        ->filter(function ($item) {
+            return in_array(
+                strtolower($item->status ?? ''),
+                ['finished', 'completed'],
+                true
+            );
+        })
+        ->count();
 
     $ongoingCount = $dailySchedules
         ->filter(function ($item) {
             return strtolower($item->examSchedule?->status ?? '') === 'ongoing';
         })
-        ->count();
+        ->count() + $manualOngoingCount;
 
     $finishedCount = $dailySchedules
         ->filter(function ($item) {
@@ -82,7 +126,7 @@
                 true
             );
         })
-        ->count();
+        ->count() + $manualFinishedCount;
 
     $activeRooms = $rooms
         ->where('is_active', true)
@@ -94,8 +138,24 @@
             return $item->examSchedule->roomAssignments
                 ->pluck('student_id');
         })
+        ->merge(
+            $dailyManualSchedules->flatMap(function ($item) {
+                return $item->roomAssignments->pluck('student_id');
+            })
+        )
         ->unique()
         ->count();
+
+    $manualUnsynchronizedCount = $dailyManualSchedules
+        ->filter(function ($item) {
+            return $item->roomAssignments->isEmpty();
+        })
+        ->count();
+
+    $totalPendingCount =
+        $unlinkedSchedules->count()
+        + $unsynchronizedSchedules->count()
+        + $manualUnsynchronizedCount;
 
     $formatTime = fn ($time) => substr((string) $time, 0, 5);
 
@@ -1037,6 +1097,238 @@
         line-height: 1.7;
     }
 
+    /* =========================================================
+       JADWAL MANUAL GURU
+    ========================================================= */
+
+    .sip-manual-section {
+        overflow: hidden;
+        border: 1px solid #dce8f7;
+        border-radius: 16px;
+        background: #fff;
+        box-shadow: 0 4px 16px #192c4706;
+    }
+
+    .sip-manual-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        padding: 19px 20px;
+        border-bottom: 1px solid #eaf0f7;
+        background: linear-gradient(110deg, #f6f9ff, #fff);
+    }
+
+    .sip-manual-heading {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .sip-manual-heading-icon {
+        display: grid;
+        place-items: center;
+        width: 43px;
+        height: 43px;
+        flex-shrink: 0;
+        border-radius: 12px;
+        color: #2457a6;
+        background: #eaf2ff;
+        font-size: 19px;
+    }
+
+    .sip-manual-heading h3 {
+        margin: 0;
+        color: #203653;
+        font-size: 14px;
+        font-weight: 850;
+    }
+
+    .sip-manual-heading p {
+        margin: 5px 0 0;
+        color: #8190a5;
+        font-size: 10px;
+        line-height: 1.6;
+    }
+
+    .sip-manual-total {
+        flex-shrink: 0;
+        padding: 7px 10px;
+        border: 1px solid #dce8f7;
+        border-radius: 8px;
+        color: #285ba1;
+        background: #fff;
+        font-size: 10px;
+        font-weight: 850;
+    }
+
+    .sip-manual-list {
+        padding: 0 20px;
+    }
+
+    .sip-manual-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 17px 0;
+        border-bottom: 1px solid #edf1f6;
+    }
+
+    .sip-manual-item:last-child {
+        border-bottom: 0;
+    }
+
+    .sip-manual-main {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .sip-manual-item-icon {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        flex-shrink: 0;
+        border-radius: 11px;
+        color: #2864b4;
+        background: #edf4ff;
+        font-size: 17px;
+    }
+
+    .sip-manual-info {
+        min-width: 0;
+    }
+
+    .sip-manual-title-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .sip-manual-title {
+        color: #243750;
+        font-size: 12px;
+        font-weight: 850;
+        overflow-wrap: anywhere;
+    }
+
+    .sip-manual-badge {
+        display: inline-flex;
+        padding: 4px 7px;
+        border-radius: 20px;
+        color: #2563a8;
+        background: #edf4ff;
+        font-size: 8px;
+        font-weight: 850;
+    }
+
+    .sip-manual-badge.ongoing {
+        color: #168354;
+        background: #eaf8f1;
+    }
+
+    .sip-manual-badge.finished {
+        color: #52647b;
+        background: #edf1f5;
+    }
+
+    .sip-manual-badge.cancelled {
+        color: #b43d48;
+        background: #fff0f0;
+    }
+
+    .sip-manual-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px 14px;
+        margin-top: 9px;
+        color: #8290a3;
+        font-size: 9px;
+    }
+
+    .sip-manual-meta span {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .sip-manual-meta i {
+        color: #5480b8;
+    }
+
+    .sip-manual-assignment {
+        margin-top: 9px;
+        color: #168354;
+        font-size: 9px;
+        font-weight: 800;
+    }
+
+    .sip-manual-assignment.pending {
+        color: #b77927;
+    }
+
+    .sip-manual-action {
+        flex-shrink: 0;
+    }
+
+    .sip-manual-action form {
+        margin: 0;
+    }
+
+    .sip-manual-sync-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 36px;
+        padding: 9px 13px;
+        border: 0;
+        border-radius: 8px;
+        color: #fff;
+        background: #2457a6;
+        font-size: 9px;
+        font-weight: 850;
+        cursor: pointer;
+        transition: background .2s, transform .2s;
+    }
+
+    .sip-manual-sync-btn:hover {
+        background: #173c78;
+        transform: translateY(-1px);
+    }
+
+    .sip-manual-sync-btn:disabled {
+        opacity: .5;
+        cursor: not-allowed;
+        transform: none;
+    }
+
+    .sip-manual-locked {
+        color: #8996a8;
+        font-size: 9px;
+        font-weight: 750;
+    }
+
+    .sip-manual-empty {
+        padding: 30px 15px;
+        text-align: center;
+        color: #8996a8;
+        font-size: 10px;
+        line-height: 1.7;
+    }
+
+    .sip-manual-empty-icon {
+        display: block;
+        margin-bottom: 8px;
+        color: #9aabc1;
+        font-size: 27px;
+    }
+
     /* Responsive */
 
     @media (max-width: 1100px) {
@@ -1050,6 +1342,19 @@
 
         .sip-room-unassigned-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 700px) {
+        .sip-manual-item {
+            align-items: flex-start;
+            flex-direction: column;
+        }
+
+        .sip-manual-action,
+        .sip-manual-action form,
+        .sip-manual-sync-btn {
+            width: 100%;
         }
     }
 
@@ -1143,6 +1448,20 @@
 
         .sip-room-footer form {
             grid-column: 1 / -1;
+        }
+
+        .sip-manual-header {
+            align-items: flex-start;
+            padding: 15px;
+        }
+
+        .sip-manual-list {
+            padding: 0 14px;
+        }
+
+        .sip-manual-meta {
+            flex-direction: column;
+            gap: 7px;
         }
     }
 
@@ -1241,9 +1560,7 @@
         <div class="sip-room-stat">
             <div class="sip-room-stat-icon orange">◷</div>
             <div>
-                <div class="sip-room-stat-value">
-                    {{ $unlinkedSchedules->count() + $unsynchronizedSchedules->count() }}
-                </div>
+                <div class="sip-room-stat-value">{{ $totalPendingCount }}</div>
                 <div class="sip-room-stat-label">Jadwal Belum Sinkron</div>
             </div>
         </div>
@@ -1294,11 +1611,11 @@
             @php
                 /*
                 |--------------------------------------------------------------------------
-                | JADWAL YANG MEMILIKI PESERTA DI RUANGAN INI
+                | JADWAL IMPOR YANG MEMILIKI PESERTA DI RUANGAN INI
                 |--------------------------------------------------------------------------
                 */
 
-                $roomSchedules = $dailySchedules
+                $importedRoomSchedules = $dailySchedules
                     ->filter(function ($item) use ($room) {
                         $execution = $item->examSchedule;
 
@@ -1312,6 +1629,44 @@
                                     (int) $room->id;
                             });
                     })
+                    ->values();
+
+                /*
+                |--------------------------------------------------------------------------
+                | JADWAL MANUAL GURU YANG MEMILIKI PESERTA DI RUANGAN INI
+                |--------------------------------------------------------------------------
+                */
+
+                $manualRoomSchedules = $dailyManualSchedules
+                    ->filter(function ($item) use ($room) {
+                        return $item->roomAssignments
+                            ->contains(function ($assignment) use ($room) {
+                                return (int) $assignment->exam_room_id ===
+                                    (int) $room->id;
+                            });
+                    })
+                    ->map(function ($item) {
+                        return (object) [
+                            'id' => $item->id,
+                            'exam_date' => $item->exam_date,
+                            'start_time' => $item->start_time,
+                            'end_time' => $item->end_time,
+                            'examSchedule' => $item,
+                            'subject' => $item->exam?->subject,
+                            'classRoom' => $item->classRoom,
+                            'source' => 'Jadwal Guru',
+                        ];
+                    })
+                    ->values();
+
+                /*
+                |--------------------------------------------------------------------------
+                | GABUNGKAN JADWAL IMPOR DAN MANUAL
+                |--------------------------------------------------------------------------
+                */
+
+                $roomSchedules = $importedRoomSchedules
+                    ->merge($manualRoomSchedules)
                     ->sortBy('start_time')
                     ->values();
 
@@ -1361,10 +1716,6 @@
                 |--------------------------------------------------------------------------
                 | ANGGOTA PERMANEN DAN KAPASITAS RUANGAN
                 |--------------------------------------------------------------------------
-                |
-                | Kapasitas utama menggunakan exam_room_members.
-                | Tidak bergantung pada penempatan ujian per jadwal.
-                |
                 */
 
                 $permanentMemberCount = $room->members
@@ -1694,6 +2045,198 @@
             </div>
 
         @endforelse
+
+    </section>
+
+    {{-- =========================================================
+         JADWAL MANUAL DARI GURU
+    ========================================================== --}}
+
+    <section class="sip-manual-section">
+
+        <div class="sip-manual-header">
+
+            <div class="sip-manual-heading">
+
+                <div class="sip-manual-heading-icon">
+                    <i class="fas fa-calendar-check"></i>
+                </div>
+
+                <div>
+                    <h3>Jadwal Ujian dari Guru</h3>
+
+                    <p>
+                        Jadwal yang dibuat Guru melalui menu Jadwal Ujian.
+                        Sinkronkan peserta agar masuk ke ruangan permanen masing-masing.
+                    </p>
+                </div>
+
+            </div>
+
+            <span class="sip-manual-total">
+                {{ $visibleManualSchedules->count() }} Jadwal
+            </span>
+
+        </div>
+
+        <div class="sip-manual-list">
+
+            @forelse($visibleManualSchedules as $manualSchedule)
+
+                @php
+                    $manualExam = $manualSchedule->exam;
+                    $manualSubject = $manualExam?->subject;
+                    $manualClass = $manualSchedule->classRoom;
+
+                    $manualAssignmentCount = $manualSchedule
+                        ->roomAssignments
+                        ->unique('student_id')
+                        ->count();
+
+                    $manualStatus = strtolower($manualSchedule->status ?? 'scheduled');
+
+                    $manualStatusLabel = match($manualStatus) {
+                        'ongoing' => 'Berlangsung',
+                        'finished', 'completed' => 'Selesai',
+                        'cancelled' => 'Dibatalkan',
+                        default => 'Terjadwal',
+                    };
+
+                    $manualStatusClass = match($manualStatus) {
+                        'ongoing' => 'ongoing',
+                        'finished', 'completed' => 'finished',
+                        'cancelled' => 'cancelled',
+                        default => '',
+                    };
+
+                    $manualCanSynchronize = in_array(
+                        $manualStatus,
+                        ['scheduled', 'ongoing'],
+                        true
+                    );
+
+                    $manualSubjectName = $manualSubject->name
+                        ?? $manualSubject->nama
+                        ?? 'Mata Pelajaran';
+                @endphp
+
+                <article class="sip-manual-item">
+
+                    <div class="sip-manual-main">
+
+                        <div class="sip-manual-item-icon">
+                            <i class="fas fa-file-alt"></i>
+                        </div>
+
+                        <div class="sip-manual-info">
+
+                            <div class="sip-manual-title-row">
+
+                                <strong class="sip-manual-title">
+                                    {{ $manualExam?->title ?? 'Ujian tanpa judul' }}
+                                </strong>
+
+                                <span class="sip-manual-badge {{ $manualStatusClass }}">
+                                    {{ $manualStatusLabel }}
+                                </span>
+
+                            </div>
+
+                            <div class="sip-manual-meta">
+
+                                <span>
+                                    <i class="fas fa-book"></i>
+                                    {{ $manualSubjectName }}
+                                </span>
+
+                                <span>
+                                    <i class="fas fa-users"></i>
+                                    Kelas {{ $manualClass?->name ?? '-' }}
+                                </span>
+
+                                <span>
+                                    <i class="fas fa-calendar"></i>
+                                    {{ Carbon::parse($manualSchedule->exam_date)->locale('id')->translatedFormat('d F Y') }}
+                                </span>
+
+                                <span>
+                                    <i class="fas fa-clock"></i>
+                                    {{ $formatTime($manualSchedule->start_time) }}
+                                    –
+                                    {{ $formatTime($manualSchedule->end_time) }}
+                                </span>
+
+                            </div>
+
+                            <div class="sip-manual-assignment {{ $manualAssignmentCount === 0 ? 'pending' : '' }}">
+
+                                <i class="fas fa-users"></i>
+
+                                {{ $manualAssignmentCount }}
+                                siswa sudah ditempatkan
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="sip-manual-action">
+
+                        @if($manualCanSynchronize)
+
+                            <form
+                                action="{{ route('pengawas.rooms.schedules.synchronize', $manualSchedule->id) }}"
+                                method="POST"
+                                class="manual-sync-form"
+                                data-confirm="{{ 'Sinkronkan peserta kelas ' . ($manualClass?->name ?? '-') . ' ke ruangan permanen masing-masing?' }}">
+
+                                @csrf
+
+                                <button
+                                    type="submit"
+                                    class="sip-manual-sync-btn">
+
+                                    <i class="fas fa-sync-alt"></i>
+                                    Sinkronkan Peserta
+
+                                </button>
+
+                            </form>
+
+                        @else
+
+                            <span class="sip-manual-locked">
+                                <i class="fas fa-lock"></i>
+                                Jadwal tidak dapat disinkronkan
+                            </span>
+
+                        @endif
+
+                    </div>
+
+                </article>
+
+            @empty
+
+                <div class="sip-manual-empty">
+
+                    <span class="sip-manual-empty-icon">
+                        <i class="fas fa-calendar-times"></i>
+                    </span>
+
+                    <strong>Belum Ada Jadwal Manual Guru</strong>
+
+                    <p>
+                        Belum ditemukan jadwal manual Guru.
+                        Jadwal akan muncul di sini setelah Guru membuat dan menyimpannya.
+                    </p>
+
+                </div>
+
+            @endforelse
+
+        </div>
 
     </section>
 

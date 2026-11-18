@@ -153,6 +153,12 @@ class ScheduleController extends Controller
                 ->with('error', 'Data guru tidak ditemukan.');
         }
 
+        /*
+        |--------------------------------------------------------------------------
+        | JADWAL IMPOR
+        |--------------------------------------------------------------------------
+        */
+
         $importedSchedules = DB::table('exam_timetables')
             ->join(
                 'subjects',
@@ -192,9 +198,72 @@ class ScheduleController extends Controller
             ->orderBy('exam_timetables.start_time')
             ->get();
 
+        /*
+        |--------------------------------------------------------------------------
+        | JADWAL MANUAL
+        |--------------------------------------------------------------------------
+        |
+        | Mengambil seluruh jadwal manual berdasarkan:
+        | 1. Paket ujian yang dimiliki Guru.
+        | 2. Mata pelajaran yang diampu Guru.
+        |
+        | Jadwal yang sudah terhubung dengan exam_timetables
+        | tidak dimasukkan ke daftar jadwal manual.
+        |
+        | Tidak menggunakan filter tanggal sehingga jadwal lama,
+        | hari ini, maupun jadwal mendatang tetap ditampilkan.
+        */
+
+        $manualSchedules = ExamSchedule::with([
+                'exam.subject',
+                'classRoom',
+                'examRoom',
+            ])
+            ->whereHas('exam', function ($query) use ($teacher) {
+                $query->where(function ($examQuery) use ($teacher) {
+
+                    // Paket ujian yang dimiliki Guru.
+                    $examQuery->where(
+                        'exams.teacher_id',
+                        $teacher->id
+                    )
+
+                    // Paket ujian dari mata pelajaran yang diampu Guru.
+                    ->orWhereIn(
+                        'exams.subject_id',
+                        function ($subjectQuery) use ($teacher) {
+                            $subjectQuery
+                                ->select('subject_id')
+                                ->from('teacher_subject')
+                                ->where(
+                                    'teacher_id',
+                                    $teacher->id
+                                );
+                        }
+                    );
+                });
+            })
+
+            // Pisahkan jadwal manual dari jadwal impor yang sudah terhubung.
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')
+                    ->from('exam_timetables')
+                    ->whereColumn(
+                        'exam_timetables.exam_schedule_id',
+                        'exam_schedules.id'
+                    );
+            })
+
+            ->orderByDesc('exam_date')
+            ->orderByDesc('start_time')
+            ->get();
+
         return view(
             'guru.schedules.index',
-            compact('importedSchedules')
+            compact(
+                'importedSchedules',
+                'manualSchedules'
+            )
         );
     }
 
@@ -584,7 +653,7 @@ class ScheduleController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | JADWAL MANUAL LAMA
+    | JADWAL MANUAL: BUAT
     |--------------------------------------------------------------------------
     */
 
@@ -620,6 +689,12 @@ class ScheduleController extends Controller
             compact('exams', 'classes', 'examRooms')
         );
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | JADWAL MANUAL: SIMPAN
+    |--------------------------------------------------------------------------
+    */
 
     public function store(Request $request)
     {
@@ -694,6 +769,12 @@ class ScheduleController extends Controller
             ->with('success', 'Jadwal ujian berhasil dibuat.');
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | JADWAL MANUAL: EDIT
+    |--------------------------------------------------------------------------
+    */
+
     public function edit($id)
     {
         $teacher = $this->getTeacher();
@@ -731,6 +812,12 @@ class ScheduleController extends Controller
             compact('schedule', 'exams', 'classes', 'examRooms')
         );
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | JADWAL MANUAL: UPDATE
+    |--------------------------------------------------------------------------
+    */
 
     public function update(Request $request, $id)
     {
@@ -809,6 +896,12 @@ class ScheduleController extends Controller
             ->route('guru.schedules.index')
             ->with('success', 'Jadwal ujian berhasil diperbarui.');
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | JADWAL MANUAL: HAPUS
+    |--------------------------------------------------------------------------
+    */
 
     public function destroy($id)
     {

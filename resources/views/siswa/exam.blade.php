@@ -124,8 +124,9 @@
                         </div>
                     @endif
 
+                    {{-- TEKS SOAL: TETAP DI-ESCAPE, BARIS BARU DIATUR CSS --}}
                     <div class="question-text">
-                        {!! nl2br(e($question->question_text)) !!}
+                        {{ $question->question_text }}
                     </div>
 
                     @if($question->question_image)
@@ -407,6 +408,35 @@
     color: #26384f;
     font-size: 16px;
     line-height: 1.8;
+
+    /* Mempertahankan baris baru tanpa menyisipkan tag BR */
+    white-space: pre-line;
+    overflow-wrap: break-word;
+}
+
+/* ==========================================
+   MATHJAX / RUMUS MATEMATIKA
+========================================== */
+
+.question-text mjx-container,
+.option-text mjx-container {
+    max-width: 100%;
+}
+
+.question-text mjx-container[display="true"],
+.option-text mjx-container[display="true"] {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 8px 0;
+}
+
+.question-text mjx-container[display="true"] {
+    margin: 12px 0 !important;
+}
+
+.option-text mjx-container[display="true"] {
+    margin: 5px 0 !important;
 }
 
 .question-image {
@@ -461,6 +491,11 @@
     background: #edf3fb;
     color: #3976cf;
     font-weight: 800;
+}
+
+.option-text {
+    min-width: 0;
+    overflow-wrap: break-word;
 }
 
 .question-navigation {
@@ -780,6 +815,46 @@
     }
 }
 </style>
+
+{{-- ==========================================
+     KONFIGURASI MATHJAX
+========================================== --}}
+
+<script>
+window.MathJax = {
+    tex: {
+        inlineMath: [
+            ['\\(', '\\)']
+        ],
+        displayMath: [
+            ['\\[', '\\]']
+        ],
+        processEscapes: true
+    },
+    options: {
+        skipHtmlTags: [
+            'script',
+            'noscript',
+            'style',
+            'textarea',
+            'pre',
+            'code'
+        ]
+    },
+    chtml: {
+        scale: 1,
+        matchFontHeight: false
+    },
+    startup: {
+        typeset: true
+    }
+};
+</script>
+
+<script
+    defer
+    src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js">
+</script>
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
