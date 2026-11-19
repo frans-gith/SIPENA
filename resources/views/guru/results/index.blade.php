@@ -1329,7 +1329,7 @@
                 </p>
 
                 <div class="pagination-wrapper">
-                    {{ $results->links() }}
+                  
                 </div>
 
             </div>
