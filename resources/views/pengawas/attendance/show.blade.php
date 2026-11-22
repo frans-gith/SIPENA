@@ -139,6 +139,44 @@
         font-weight: 800;
     }
 
+    .attendance-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .attendance-hint {
+        color: #8792a2;
+        font-size: 12px;
+    }
+
+    .btn-all-present {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border: 1px solid #bbf7d0;
+        border-radius: 9px;
+        background: #f0fdf4;
+        color: #15803d;
+        font-size: 12px;
+        font-weight: 800;
+        cursor: pointer;
+        transition: .2s ease;
+    }
+
+    .btn-all-present:hover {
+        background: #16a34a;
+        border-color: #16a34a;
+        color: #fff;
+    }
+
+    .btn-all-present:active {
+        transform: scale(.97);
+    }
+
     .attendance-table {
         width: 100%;
         border-collapse: collapse;
@@ -264,11 +302,6 @@
         flex-wrap: wrap;
     }
 
-    .attendance-hint {
-        color: #8792a2;
-        font-size: 12px;
-    }
-
     .save-attendance {
         border: 0;
         background: #2563eb;
@@ -278,6 +311,7 @@
         font-size: 13px;
         font-weight: 800;
         cursor: pointer;
+        transition: .2s ease;
     }
 
     .save-attendance:hover {
@@ -327,6 +361,18 @@
         }
 
         .save-attendance {
+            width: 100%;
+        }
+
+        .attendance-table-header {
+            align-items: flex-start;
+        }
+
+        .attendance-header-actions {
+            width: 100%;
+        }
+
+        .btn-all-present {
             width: 100%;
         }
     }
@@ -419,6 +465,7 @@
     <form
         action="{{ route('pengawas.attendance.save', $schedule->id) }}"
         method="POST"
+        id="attendanceForm"
     >
         @csrf
 
@@ -427,9 +474,22 @@
             <div class="attendance-table-header">
                 <h2>Daftar Kehadiran Siswa</h2>
 
-                <span class="attendance-hint">
-                    Pilih satu status untuk setiap siswa
-                </span>
+                <div class="attendance-header-actions">
+                    <span class="attendance-hint">
+                        Pilih status untuk setiap siswa
+                    </span>
+
+                    @if($students->count())
+                        <button
+                            type="button"
+                            class="btn-all-present"
+                            id="markAllPresent"
+                        >
+                            <i class="fas fa-check-double"></i>
+                            Hadirkan Semua Siswa
+                        </button>
+                    @endif
+                </div>
             </div>
 
             @if($students->count())
@@ -514,6 +574,7 @@
                     </span>
 
                     <button type="submit" class="save-attendance">
+                        <i class="fas fa-save"></i>
                         Simpan Absensi
                     </button>
                 </div>
@@ -530,4 +591,39 @@
     </form>
 
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const markAllButton = document.getElementById('markAllPresent');
+
+    if (!markAllButton) {
+        return;
+    }
+
+    markAllButton.addEventListener('click', function () {
+        const presentRadios = document.querySelectorAll(
+            'input[type="radio"][value="hadir"]'
+        );
+
+        if (!presentRadios.length) {
+            return;
+        }
+
+        presentRadios.forEach(function (radio) {
+            radio.checked = true;
+
+            radio.dispatchEvent(new Event('change', {
+                bubbles: true
+            }));
+        });
+
+        markAllButton.innerHTML =
+            '<i class="fas fa-check-circle"></i> Semua Siswa Hadir';
+
+        markAllButton.style.background = '#16a34a';
+        markAllButton.style.borderColor = '#16a34a';
+        markAllButton.style.color = '#ffffff';
+    });
+});
+</script>
 @endsection

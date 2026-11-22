@@ -14,7 +14,7 @@ class HistoryController extends Controller
     /**
      * Pastikan hanya pengawas yang dapat mengakses halaman.
      */
-    private function authorizePengawas()
+    private function authorizePengawas(): void
     {
         abort_unless(
             Auth::check() && Auth::user()->role === 'pengawas',
@@ -30,12 +30,59 @@ class HistoryController extends Controller
     {
         $this->authorizePengawas();
 
-        $request->validate([
+        // Validasi filter
+        $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
         ]);
 
+        // Waktu lokal SIPENA
+        $now = now('Asia/Jakarta');
+        $today = $now->toDateString();
+        $currentTime = $now->format('H:i:s');
+
+        /*
+         * Kondisi jadwal yang masuk riwayat:
+         * 1. Status completed.
+         * 2. Status cancelled.
+         * 3. Tanggal ujian sudah berlalu.
+         * 4. Jika hari ini, waktu ujian sudah melewati end_time.
+         *
+         * exam_date menyimpan tanggal ujian.
+         * start_time dan end_time menyimpan waktu ujian.
+         */
+        $applyHistoryScope = function ($query) use ($today, $currentTime) {
+            $query->where(function ($history) use ($today, $currentTime) {
+
+                $history->whereIn('status', [
+                    'completed',
+                    'cancelled',
+                ])
+
+                ->orWhere(function ($elapsed) use ($today, $currentTime) {
+
+                    $elapsed->whereNotNull('exam_date')
+                        ->where(function ($dateQuery) use ($today, $currentTime) {
+
+                            // Jadwal sebelum hari ini
+                            $dateQuery->whereDate('exam_date', '<', $today)
+
+                                // Jadwal hari ini yang waktunya sudah berakhir
+                                ->orWhere(function ($todayQuery) use ($today, $currentTime) {
+                                    $todayQuery->whereDate('exam_date', '=', $today)
+                                        ->whereNotNull('end_time')
+                                        ->whereTime('end_time', '<', $currentTime);
+                                });
+                        });
+                });
+            });
+        };
+
+        /*
+         * Subquery untuk menghitung aktivitas dari exam_logs
+         * berdasarkan sesi milik masing-masing jadwal.
+         */
         $sessionIds = ExamSession::query()
             ->select('id')
             ->whereColumn(
@@ -43,19 +90,22 @@ class HistoryController extends Controller
                 'exam_schedules.id'
             );
 
-        $schedules = ExamSchedule::query()
+        /*
+         * QUERY UTAMA
+         */
+        $schedulesQuery = ExamSchedule::query()
             ->with([
                 'exam',
                 'classRoom',
                 'examRoom',
             ])
 
-            // Total peserta
+            // Total peserta berdasarkan sesi ujian
             ->withCount([
                 'sessions as total_students_count',
             ])
 
-            // Peserta yang telah menyelesaikan ujian
+            // Peserta yang sudah menyelesaikan ujian
             ->withCount([
                 'sessions as finished_students_count' => function ($query) {
                     $query->where(function ($q) {
@@ -69,77 +119,123 @@ class HistoryController extends Controller
                 },
             ])
 
-            // Jumlah aktivitas yang tercatat pada exam_logs
+            // Total aktivitas dari exam_logs
             ->addSelect([
                 'activities_count' => DB::table('exam_logs')
                     ->selectRaw('COUNT(*)')
                     ->whereIn('exam_session_id', $sessionIds),
-            ])
+            ]);
 
-            // Hanya menampilkan jadwal yang sudah berlalu,
-            // selesai, atau dibatalkan.
-            ->where(function ($query) {
-                $query->where('end_time', '<', now())
-                    ->orWhereIn('status', [
-                        'completed',
-                        'cancelled',
-                    ]);
-            })
+        // Hanya jadwal yang memang masuk riwayat
+        $applyHistoryScope($schedulesQuery);
 
-            // Pencarian
-            ->when($request->filled('search'), function ($query) use ($request) {
-                $search = $request->search;
+        /*
+         * FILTER PENCARIAN
+         */
+        if (!empty($validated['search'])) {
+            $search = trim($validated['search']);
 
-                $query->where(function ($q) use ($search) {
-                    $q->whereHas('exam', function ($examQuery) use ($search) {
-                        $examQuery->where('name', 'like', "%{$search}%");
-                    })
-                    ->orWhereHas('classRoom', function ($classQuery) use ($search) {
-                        $classQuery->where('name', 'like', "%{$search}%");
-                    });
+            $schedulesQuery->where(function ($query) use ($search) {
+
+                $query->whereHas('exam', function ($examQuery) use ($search) {
+                    $examQuery->where('name', 'like', "%{$search}%");
+                })
+
+                ->orWhereHas('classRoom', function ($classQuery) use ($search) {
+                    $classQuery->where('name', 'like', "%{$search}%");
                 });
-            })
+            });
+        }
 
-            // Filter tanggal awal
-            ->when($request->filled('date_from'), function ($query) use ($request) {
-                $query->whereDate('start_time', '>=', $request->date_from);
-            })
+        /*
+         * FILTER TANGGAL AWAL
+         *
+         * WAJIB menggunakan exam_date,
+         * bukan start_time.
+         */
+        if (!empty($validated['date_from'])) {
+            $schedulesQuery->whereDate(
+                'exam_date',
+                '>=',
+                $validated['date_from']
+            );
+        }
 
-            // Filter tanggal akhir
-            ->when($request->filled('date_to'), function ($query) use ($request) {
-                $query->whereDate('start_time', '<=', $request->date_to);
-            })
+        /*
+         * FILTER TANGGAL AKHIR
+         *
+         * WAJIB menggunakan exam_date,
+         * bukan start_time.
+         */
+        if (!empty($validated['date_to'])) {
+            $schedulesQuery->whereDate(
+                'exam_date',
+                '<=',
+                $validated['date_to']
+            );
+        }
 
-            ->orderByDesc('start_time')
+        /*
+         * URUTKAN BERDASARKAN TANGGAL UJIAN
+         */
+        $schedules = $schedulesQuery
+            ->orderByDesc('exam_date')
+            ->orderBy('start_time')
             ->paginate(15)
             ->withQueryString();
 
-        // Ringkasan history berdasarkan seluruh jadwal yang sudah berlalu.
-        $summaryQuery = ExamSchedule::query()
-            ->where(function ($query) {
-                $query->where('end_time', '<', now())
-                    ->orWhereIn('status', [
-                        'completed',
-                        'cancelled',
-                    ]);
+        /*
+         * RINGKASAN HISTORY
+         *
+         * Ringkasan menggunakan kondisi riwayat yang sama
+         * dengan daftar jadwal, tetapi tidak terpengaruh filter.
+         */
+        $summaryQuery = ExamSchedule::query();
+
+        $applyHistoryScope($summaryQuery);
+
+        // Total seluruh riwayat
+        $totalHistory = (clone $summaryQuery)->count();
+
+        // Total jadwal dibatalkan
+        $totalCancelled = (clone $summaryQuery)
+            ->where('status', 'cancelled')
+            ->count();
+
+        // Total jadwal selesai
+        $finishedQuery = ExamSchedule::query()
+            ->where(function ($query) use ($today, $currentTime) {
+
+                // Status selesai secara eksplisit
+                $query->where('status', 'completed')
+
+                    // Atau jadwal yang waktu pelaksanaannya sudah berlalu
+                    ->orWhere(function ($elapsed) use ($today, $currentTime) {
+
+                        $elapsed->whereNotNull('exam_date')
+                            ->where(function ($dateQuery) use ($today, $currentTime) {
+
+                                $dateQuery->whereDate('exam_date', '<', $today)
+
+                                    ->orWhere(function ($todayQuery) use ($today, $currentTime) {
+                                        $todayQuery->whereDate('exam_date', '=', $today)
+                                            ->whereNotNull('end_time')
+                                            ->whereTime('end_time', '<', $currentTime);
+                                    });
+                            })
+
+                            // Jadwal dibatalkan tidak dihitung sebagai selesai
+                            ->where(function ($statusQuery) {
+                                $statusQuery->whereNull('status')
+                                    ->orWhere('status', '!=', 'cancelled');
+                            });
+                    });
             });
 
         $summary = [
-            'total' => (clone $summaryQuery)->count(),
-
-            'finished' => (clone $summaryQuery)
-                ->where(function ($query) {
-                    $query->where('status', 'completed')
-                        ->orWhere(function ($q) {
-                            $q->where('end_time', '<', now())
-                                ->whereNotIn('status', ['cancelled']);
-                        });
-                })
-                ->count(),
-
-            'cancelled' => (clone $summaryQuery)
-                ->where('status', 'cancelled')
-                ->count(),
+            'total' => $totalHistory,
+            'finished' => (clone $finishedQuery)->count(),
+            'cancelled' => $totalCancelled,
         ];
 
         return view('pengawas.history.index', compact(

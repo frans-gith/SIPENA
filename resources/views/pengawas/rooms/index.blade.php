@@ -20,142 +20,88 @@
 
     /*
     |--------------------------------------------------------------------------
-    | FILTER JADWAL IMPOR HARIAN
+    | PENGURUTAN RUANGAN SECARA NATURAL
     |--------------------------------------------------------------------------
+    | Contoh:
+    | Ruang 1
+    | Ruang 2
+    | Ruang 3
+    | Ruang 10
+    | Ruang 11
+    |
+    | Pengurutan hanya untuk tampilan, tidak mengubah database.
     */
-
-    $dailySchedules = $allSchedules
-        ->filter(function ($item) use ($selectedDate) {
-            return $item->exam_date &&
-                Carbon::parse($item->exam_date)->toDateString() === $selectedDate;
+    $rooms = $rooms
+        ->sort(function ($a, $b) {
+            return strnatcasecmp(
+                trim((string) ($a->name ?? '')),
+                trim((string) ($b->name ?? ''))
+            );
         })
         ->values();
 
     /*
     |--------------------------------------------------------------------------
-    | FILTER JADWAL MANUAL GURU HARIAN
+    | FILTER JADWAL HARIAN
     |--------------------------------------------------------------------------
-    | Tetap digunakan untuk statistik dan kartu ruangan.
     */
+    $dailySchedules = $allSchedules
+        ->filter(fn ($item) => $item->exam_date &&
+            Carbon::parse($item->exam_date)->toDateString() === $selectedDate)
+        ->values();
 
     $dailyManualSchedules = $manualSchedules
-        ->filter(function ($item) use ($selectedDate) {
-            return $item->exam_date &&
-                Carbon::parse($item->exam_date)->toDateString() === $selectedDate;
-        })
+        ->filter(fn ($item) => $item->exam_date &&
+            Carbon::parse($item->exam_date)->toDateString() === $selectedDate)
+        ->values();
+
+    $visibleManualSchedules = $dailyManualSchedules
+        ->sortBy('start_time')
         ->values();
 
     /*
     |--------------------------------------------------------------------------
-    | SELURUH JADWAL MANUAL GURU
-    |--------------------------------------------------------------------------
-    | Tidak dibatasi tanggal agar jadwal yang sudah lewat tetap terlihat.
-    */
-
-    $visibleManualSchedules = $manualSchedules
-        ->sortBy(function ($item) {
-            return Carbon::parse($item->exam_date)->format('Y-m-d')
-                . ' '
-                . $item->start_time;
-        })
-        ->values();
-
-    /*
-    |--------------------------------------------------------------------------
-    | JADWAL IMPOR TANPA PAKET UJIAN VALID
+    | STATUS SINKRONISASI
     |--------------------------------------------------------------------------
     */
-
     $unlinkedSchedules = $dailySchedules
-        ->filter(function ($item) {
-            return !$item->examSchedule ||
-                !$item->examSchedule->exam;
-        })
+        ->filter(fn ($item) => !$item->examSchedule || !$item->examSchedule->exam)
         ->values();
-
-    /*
-    |--------------------------------------------------------------------------
-    | JADWAL IMPOR SUDAH TERHUBUNG TETAPI BELUM DISINKRONKAN
-    |--------------------------------------------------------------------------
-    */
 
     $unsynchronizedSchedules = $dailySchedules
-        ->filter(function ($item) {
-            return $item->examSchedule &&
-                $item->examSchedule->exam &&
-                $item->examSchedule->roomAssignments->isEmpty();
-        })
+        ->filter(fn ($item) => $item->examSchedule &&
+            $item->examSchedule->exam &&
+            $item->examSchedule->roomAssignments->isEmpty())
         ->values();
-
-    $pendingSchedules = $unlinkedSchedules
-        ->merge($unsynchronizedSchedules)
-        ->unique('id')
-        ->values();
-
-    /*
-    |--------------------------------------------------------------------------
-    | STATISTIK JADWAL IMPOR DAN MANUAL
-    |--------------------------------------------------------------------------
-    */
 
     $manualOngoingCount = $dailyManualSchedules
         ->where('status', 'ongoing')
         ->count();
 
     $manualFinishedCount = $dailyManualSchedules
-        ->filter(function ($item) {
-            return in_array(
-                strtolower($item->status ?? ''),
-                ['finished', 'completed'],
-                true
-            );
-        })
+        ->filter(fn ($item) => in_array(
+            strtolower($item->status ?? ''),
+            ['finished', 'completed'],
+            true
+        ))
         ->count();
 
     $ongoingCount = $dailySchedules
-        ->filter(function ($item) {
-            return strtolower($item->examSchedule?->status ?? '') === 'ongoing';
-        })
+        ->filter(fn ($item) => strtolower($item->examSchedule?->status ?? '') === 'ongoing')
         ->count() + $manualOngoingCount;
 
     $finishedCount = $dailySchedules
-        ->filter(function ($item) {
-            return in_array(
-                strtolower($item->examSchedule?->status ?? ''),
-                ['finished', 'completed'],
-                true
-            );
-        })
+        ->filter(fn ($item) => in_array(
+            strtolower($item->examSchedule?->status ?? ''),
+            ['finished', 'completed'],
+            true
+        ))
         ->count() + $manualFinishedCount;
-
-    $activeRooms = $rooms
-        ->where('is_active', true)
-        ->count();
-
-    $totalAssignedStudents = $dailySchedules
-        ->filter(fn ($item) => $item->examSchedule)
-        ->flatMap(function ($item) {
-            return $item->examSchedule->roomAssignments
-                ->pluck('student_id');
-        })
-        ->merge(
-            $dailyManualSchedules->flatMap(function ($item) {
-                return $item->roomAssignments->pluck('student_id');
-            })
-        )
-        ->unique()
-        ->count();
-
-    $manualUnsynchronizedCount = $dailyManualSchedules
-        ->filter(function ($item) {
-            return $item->roomAssignments->isEmpty();
-        })
-        ->count();
 
     $totalPendingCount =
         $unlinkedSchedules->count()
         + $unsynchronizedSchedules->count()
-        + $manualUnsynchronizedCount;
+        + $dailyManualSchedules->filter(fn ($item) => $item->roomAssignments->isEmpty())->count();
 
     $formatTime = fn ($time) => substr((string) $time, 0, 5);
 
@@ -166,59 +112,41 @@
 
 <style>
     .sip-room-page {
-        --room-primary: #2457a6;
-        --room-primary-dark: #173c78;
-        --room-ink: #18263d;
-        --room-muted: #8190a5;
-        --room-line: #e8edf4;
-        --room-surface: #ffffff;
-        --room-bg: #f5f7fb;
+        --ink: #1d2d45;
+        --muted: #8190a5;
+        --line: #e8edf4;
+        --primary: #2457a6;
         display: flex;
         flex-direction: column;
-        gap: 23px;
-        color: var(--room-ink);
+        gap: 22px;
         min-width: 0;
+        color: var(--ink);
     }
 
-    .sip-room-page * {
-        box-sizing: border-box;
-    }
+    .sip-room-page * { box-sizing: border-box; }
 
-    /* Header */
-
+    /* HERO DAN STATISTIK */
     .sip-room-hero {
         position: relative;
         overflow: hidden;
         padding: 27px 29px;
-        border-radius: 19px;
-        color: #fff;
-        background:
-            radial-gradient(circle at 90% 10%, #ffffff1c 0, transparent 25%),
-            linear-gradient(115deg, #142d55 0%, #1d477f 54%, #286bb3 100%);
-        box-shadow: 0 10px 30px #183d741b;
+        border-radius: 17px;
+        color: white;
+        background: linear-gradient(115deg, #142d55, #1d477f 58%, #286bb3);
+        box-shadow: 0 8px 25px #183d7418;
     }
 
-    .sip-room-hero::before,
     .sip-room-hero::after {
         content: "";
         position: absolute;
-        border: 1px solid #ffffff15;
+        width: 260px;
+        height: 260px;
+        right: -75px;
+        top: -150px;
+        border: 1px solid #ffffff20;
         border-radius: 50%;
+        box-shadow: 0 0 0 35px #ffffff08, 0 0 0 70px #ffffff06;
         pointer-events: none;
-    }
-
-    .sip-room-hero::before {
-        width: 270px;
-        height: 270px;
-        right: -80px;
-        top: -155px;
-    }
-
-    .sip-room-hero::after {
-        width: 190px;
-        height: 190px;
-        right: 35px;
-        bottom: -145px;
     }
 
     .sip-room-hero-content {
@@ -227,20 +155,19 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 22px;
         flex-wrap: wrap;
+        gap: 20px;
     }
 
     .sip-room-eyebrow {
         display: flex;
         align-items: center;
         gap: 8px;
-        margin-bottom: 10px;
+        margin-bottom: 9px;
         color: #c6d9f5;
         font-size: 10px;
         font-weight: 800;
-        letter-spacing: 1.5px;
-        text-transform: uppercase;
+        letter-spacing: 1.3px;
     }
 
     .sip-room-eyebrow-dot {
@@ -248,15 +175,14 @@
         height: 7px;
         border-radius: 50%;
         background: #69ddb0;
-        box-shadow: 0 0 0 4px #69ddb01b;
     }
 
     .sip-room-hero h1 {
         margin: 0;
         color: #fff;
-        font-size: 25px;
+        font-size: 24px;
         font-weight: 850;
-        letter-spacing: -.7px;
+        letter-spacing: -.5px;
     }
 
     .sip-room-hero p {
@@ -272,11 +198,10 @@
         align-items: center;
         gap: 12px;
         min-width: 210px;
-        padding: 13px 15px;
+        padding: 12px 15px;
         border: 1px solid #ffffff2c;
-        border-radius: 12px;
+        border-radius: 11px;
         background: #ffffff12;
-        backdrop-filter: blur(8px);
     }
 
     .sip-room-date-icon {
@@ -284,7 +209,6 @@
         place-items: center;
         width: 38px;
         height: 38px;
-        flex-shrink: 0;
         border-radius: 10px;
         background: #ffffff1c;
         font-size: 18px;
@@ -297,17 +221,13 @@
         font-size: 9px;
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: .7px;
     }
 
     .sip-room-date-card strong {
-        display: block;
         color: #fff;
         font-size: 12px;
         font-weight: 800;
     }
-
-    /* Alerts */
 
     .sip-room-alert {
         display: flex;
@@ -315,7 +235,7 @@
         gap: 10px;
         padding: 13px 15px;
         border: 1px solid transparent;
-        border-radius: 11px;
+        border-radius: 10px;
         font-size: 12px;
         line-height: 1.6;
     }
@@ -332,8 +252,6 @@
         border-color: #f7dada;
     }
 
-    /* Statistics */
-
     .sip-room-stats {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -341,73 +259,46 @@
     }
 
     .sip-room-stat {
-        position: relative;
         display: flex;
         align-items: center;
-        gap: 13px;
+        gap: 12px;
         min-width: 0;
-        padding: 17px;
-        overflow: hidden;
-        border: 1px solid var(--room-line);
-        border-radius: 14px;
-        background: var(--room-surface);
-        box-shadow: 0 3px 12px #192c4705;
-        transition: transform .2s, box-shadow .2s;
-    }
-
-    .sip-room-stat:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 20px #192c470c;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: #fff;
     }
 
     .sip-room-stat-icon {
         display: grid;
         place-items: center;
-        width: 43px;
-        height: 43px;
+        width: 42px;
+        height: 42px;
         flex-shrink: 0;
-        border-radius: 12px;
-        font-size: 19px;
+        border-radius: 11px;
+        font-size: 18px;
     }
 
-    .sip-room-stat-icon.blue {
-        color: #2864b4;
-        background: #edf4ff;
-    }
-
-    .sip-room-stat-icon.green {
-        color: #16865b;
-        background: #eaf8f1;
-    }
-
-    .sip-room-stat-icon.orange {
-        color: #c17b25;
-        background: #fff5e8;
-    }
-
-    .sip-room-stat-icon.purple {
-        color: #7654bd;
-        background: #f3efff;
-    }
+    .sip-room-stat-icon.blue { color: #2864b4; background: #edf4ff; }
+    .sip-room-stat-icon.green { color: #16865b; background: #eaf8f1; }
+    .sip-room-stat-icon.orange { color: #c17b25; background: #fff5e8; }
+    .sip-room-stat-icon.purple { color: #7654bd; background: #f3efff; }
 
     .sip-room-stat-value {
-        color: var(--room-ink);
-        font-size: 24px;
+        color: var(--ink);
+        font-size: 23px;
         font-weight: 850;
         line-height: 1.1;
-        letter-spacing: -.8px;
     }
 
     .sip-room-stat-label {
         margin-top: 5px;
-        color: var(--room-muted);
+        color: var(--muted);
         font-size: 10px;
         font-weight: 650;
-        line-height: 1.4;
     }
 
-    /* Section heading */
-
+    /* HEADING DAN FILTER */
     .sip-room-section-heading {
         display: flex;
         align-items: flex-end;
@@ -418,30 +309,31 @@
 
     .sip-room-section-title {
         margin: 0;
-        color: var(--room-ink);
-        font-size: 18px;
+        color: var(--ink);
+        font-size: 19px;
         font-weight: 850;
-        letter-spacing: -.35px;
     }
 
     .sip-room-section-description {
         margin: 5px 0 0;
-        color: var(--room-muted);
+        color: var(--muted);
         font-size: 11px;
         line-height: 1.7;
     }
 
-    .sip-room-date-filter {
+    .sip-room-date-filter,
+    .sip-manual-filter {
         display: flex;
         align-items: center;
         gap: 7px;
         padding: 5px;
-        border: 1px solid var(--room-line);
-        border-radius: 10px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
         background: #fff;
     }
 
-    .sip-room-date-filter input {
+    .sip-room-date-filter input,
+    .sip-manual-filter input {
         min-width: 145px;
         padding: 7px 8px;
         border: 0;
@@ -465,73 +357,46 @@
         font-size: 10px;
         font-weight: 800;
         cursor: pointer;
-        transition: background .18s, border-color .18s, transform .18s;
+        transition: background .18s, transform .18s;
     }
 
-    .sip-room-btn:hover {
-        transform: translateY(-1px);
-    }
+    .sip-room-btn:hover { transform: translateY(-1px); }
+    .sip-room-btn.primary { color: #fff !important; background: var(--primary); }
+    .sip-room-btn.primary:hover { background: #173c78; }
+    .sip-room-btn.soft { color: #285ba1 !important; background: #edf4ff; border-color: #e1ebfa; }
+    .sip-room-btn.neutral { color: #526177 !important; background: #f4f6f9; border-color: #e9edf3; }
+    .sip-room-btn.danger { color: #b43d48 !important; background: #fff0f0; border-color: #f9dddd; }
+    .sip-room-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 
-    .sip-room-btn.primary {
-        color: #fff !important;
-        background: var(--room-primary);
-    }
-
-    .sip-room-btn.primary:hover {
-        background: var(--room-primary-dark);
-    }
-
-    .sip-room-btn.soft {
-        color: #285ba1 !important;
-        background: #edf4ff;
-        border-color: #e1ebfa;
-    }
-
-    .sip-room-btn.neutral {
-        color: #526177 !important;
-        background: #f4f6f9;
-        border-color: #e9edf3;
-    }
-
-    .sip-room-btn.danger {
-        color: #b43d48 !important;
-        background: #fff0f0;
-        border-color: #f9dddd;
-    }
-
-    .sip-room-btn:disabled {
-        opacity: .45;
-        cursor: not-allowed;
-        transform: none;
-    }
-
-    /* Room cards */
-
+    /* DAFTAR RUANG UJIAN */
     .sip-room-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 17px;
+        gap: 16px;
     }
 
     .sip-room-card {
         min-width: 0;
-        padding: 18px;
-        border: 1px solid var(--room-line);
-        border-radius: 16px;
+        overflow: hidden;
+        border: 1px solid #e3eaf3;
+        border-radius: 15px;
         background: #fff;
-        box-shadow: 0 4px 16px #192c4706;
+        box-shadow: 0 3px 12px #1c355508;
         transition: box-shadow .2s, transform .2s;
     }
 
     .sip-room-card:hover {
-        box-shadow: 0 10px 25px #192c470d;
+        transform: translateY(-2px);
+        box-shadow: 0 9px 24px #1c355510;
     }
 
-    .sip-room-card-top {
+    .sip-room-card-header {
         display: flex;
-        align-items: flex-start;
+        align-items: center;
         justify-content: space-between;
         gap: 12px;
+        padding: 16px 17px;
+        border-bottom: 1px solid #edf1f6;
     }
 
     .sip-room-identity {
@@ -544,28 +409,26 @@
     .sip-room-building-icon {
         display: grid;
         place-items: center;
-        width: 44px;
-        height: 44px;
+        width: 43px;
+        height: 43px;
         flex-shrink: 0;
-        border: 1px solid #e5edfa;
-        border-radius: 12px;
-        background: linear-gradient(145deg, #f2f7ff, #eaf1fc);
-        color: #2c61a7;
-        font-size: 20px;
+        border-radius: 11px;
+        color: #2864b4;
+        background: #edf4ff;
+        font-size: 19px;
     }
 
     .sip-room-name {
         margin: 0;
-        color: #1d2c43;
-        font-size: 16px;
+        color: #1d2d45;
+        font-size: 15px;
         font-weight: 850;
-        letter-spacing: -.3px;
         overflow-wrap: anywhere;
     }
 
     .sip-room-location {
-        margin-top: 5px;
-        color: #8996a8;
+        margin-top: 4px;
+        color: #8592a4;
         font-size: 10px;
         line-height: 1.5;
     }
@@ -581,7 +444,6 @@
         background: #eaf8f1;
         font-size: 9px;
         font-weight: 850;
-        white-space: nowrap;
     }
 
     .sip-room-status::before {
@@ -597,69 +459,62 @@
         background: #fff0f0;
     }
 
-    /* Capacity */
+    .sip-room-card-content { padding: 15px 17px 16px; }
 
-    .sip-room-capacity {
-        margin-top: 17px;
-        padding: 15px;
+    .sip-room-capacity-panel {
+        padding: 13px 14px;
         border: 1px solid #e9eef6;
-        border-radius: 12px;
-        background: #f9fbfe;
+        border-radius: 11px;
+        background: #f8fafd;
     }
 
     .sip-room-capacity-top {
         display: flex;
         justify-content: space-between;
-        align-items: flex-end;
+        align-items: center;
         gap: 12px;
     }
 
+    .sip-room-capacity-label {
+        color: #7e8da2;
+        font-size: 9px;
+        font-weight: 700;
+    }
+
     .sip-room-capacity-value {
+        margin-top: 4px;
         color: #234c83;
-        font-size: 27px;
+        font-size: 24px;
         font-weight: 900;
         line-height: 1;
-        letter-spacing: -1px;
     }
 
     .sip-room-capacity-value small {
-        color: #95a1b2;
-        font-size: 13px;
+        color: #97a3b3;
+        font-size: 12px;
         font-weight: 700;
-        letter-spacing: 0;
     }
 
-    .sip-room-capacity-label {
-        margin-top: 6px;
-        color: #8794a6;
-        font-size: 9px;
-    }
-
-    .sip-room-capacity-remaining {
-        text-align: right;
-    }
+    .sip-room-capacity-remaining { text-align: right; }
 
     .sip-room-capacity-remaining strong {
         display: block;
-        color: #18875b;
-        font-size: 18px;
+        color: #168354;
+        font-size: 19px;
         font-weight: 900;
-        line-height: 1.1;
     }
 
     .sip-room-capacity-remaining span {
-        display: block;
-        margin-top: 4px;
         color: #8794a6;
         font-size: 9px;
     }
 
     .sip-room-progress {
-        height: 8px;
-        margin-top: 14px;
+        height: 7px;
+        margin-top: 13px;
         overflow: hidden;
         border-radius: 20px;
-        background: #e8edf4;
+        background: #e7edf5;
     }
 
     .sip-room-progress-fill {
@@ -687,18 +542,16 @@
         font-size: 9px;
     }
 
-    /* Group list */
-
-    .sip-room-groups-heading {
+    .sip-room-schedule-heading {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        margin: 19px 0 10px;
+        gap: 10px;
+        margin: 17px 0 9px;
     }
 
-    .sip-room-groups-heading strong {
-        color: #43536b;
+    .sip-room-schedule-heading strong {
+        color: #40516a;
         font-size: 11px;
         font-weight: 850;
     }
@@ -712,102 +565,88 @@
         font-weight: 800;
     }
 
-    .sip-room-slot-list {
+    .sip-room-schedule-list {
         display: flex;
         flex-direction: column;
-        gap: 11px;
+        gap: 8px;
     }
 
-    .sip-room-slot {
+    .sip-room-schedule-slot {
         overflow: hidden;
         border: 1px solid #e8edf4;
-        border-radius: 11px;
-        background: #fff;
+        border-radius: 10px;
     }
 
-    .sip-room-slot-head {
+    .sip-room-schedule-slot-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
-        padding: 10px 12px;
-        border-bottom: 1px solid #edf1f6;
+        gap: 8px;
+        padding: 9px 11px;
         background: #f8fafd;
+        border-bottom: 1px solid #edf1f6;
     }
 
-    .sip-room-slot-time {
+    .sip-room-schedule-time {
         color: #3c4d65;
         font-size: 10px;
         font-weight: 850;
     }
 
     .sip-room-slot-total {
-        padding: 5px 8px;
-        border-radius: 7px;
         color: #3769a7;
-        background: #eaf2fd;
         font-size: 9px;
         font-weight: 800;
-        white-space: nowrap;
     }
 
-    .sip-room-slot-body {
-        padding: 3px 12px;
-    }
-
-    .sip-room-group-row {
+    .sip-room-schedule-entry {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
-        padding: 11px 0;
+        gap: 10px;
+        padding: 10px 11px;
         border-bottom: 1px solid #f0f3f7;
     }
 
-    .sip-room-group-row:last-child {
-        border-bottom: 0;
-    }
+    .sip-room-schedule-entry:last-child { border-bottom: 0; }
+    .sip-room-entry-info { min-width: 0; }
 
-    .sip-room-group-main {
-        display: flex;
-        align-items: flex-start;
-        gap: 9px;
-        min-width: 0;
-    }
-
-    .sip-room-group-marker {
-        width: 4px;
-        min-height: 35px;
-        flex-shrink: 0;
-        border-radius: 8px;
-        background: #3978d4;
-    }
-
-    .sip-room-group-marker.color-1 { background: #8b65c8; }
-    .sip-room-group-marker.color-2 { background: #159b79; }
-    .sip-room-group-marker.color-3 { background: #d48a35; }
-    .sip-room-group-marker.color-4 { background: #d15e78; }
-    .sip-room-group-marker.color-5 { background: #488d9d; }
-
-    .sip-room-group-title {
-        margin: 0;
+    .sip-room-entry-title {
         color: #293b54;
-        font-size: 11px;
+        font-size: 10px;
         font-weight: 850;
+        line-height: 1.5;
         overflow-wrap: anywhere;
     }
 
-    .sip-room-group-package {
-        margin-top: 4px;
+    .sip-room-entry-subtitle {
+        margin-top: 3px;
         color: #8996a8;
         font-size: 9px;
         line-height: 1.5;
         overflow-wrap: anywhere;
     }
 
+    .sip-room-entry-right {
+        flex-shrink: 0;
+        text-align: right;
+    }
+
+    .sip-room-entry-count {
+        display: block;
+        color: #244d83;
+        font-size: 15px;
+        font-weight: 900;
+    }
+
+    .sip-room-entry-count-label {
+        color: #95a1b2;
+        font-size: 8px;
+    }
+
     .sip-room-group-status {
         display: inline-flex;
-        margin-top: 6px;
+        margin-top: 5px;
         padding: 4px 7px;
         border-radius: 20px;
         color: #68788e;
@@ -816,54 +655,28 @@
         font-weight: 850;
     }
 
-    .sip-room-group-status.ongoing {
-        color: #168354;
-        background: #eaf8f1;
+    .sip-room-group-status.ongoing { color: #168354; background: #eaf8f1; }
+    .sip-room-group-status.finished { color: #52647b; background: #edf1f5; }
+    .sip-room-group-status.cancelled { color: #b43d48; background: #fff0f0; }
+
+    .sip-room-entry-action {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 5px;
+        color: #2864b4;
+        font-size: 9px;
+        font-weight: 800;
+        text-decoration: none;
     }
 
-    .sip-room-group-status.finished {
-        color: #52647b;
-        background: #edf1f5;
-    }
-
-    .sip-room-group-status.cancelled {
-        color: #b43d48;
-        background: #fff0f0;
-    }
-
-    .sip-room-group-count {
-        flex-shrink: 0;
-        text-align: right;
-    }
-
-    .sip-room-group-count strong {
-        display: block;
-        color: #244d83;
-        font-size: 17px;
-        font-weight: 900;
-        line-height: 1.1;
-    }
-
-    .sip-room-group-count span {
-        color: #95a1b2;
-        font-size: 8px;
-    }
-
-    .sip-room-slot-actions {
-        display: flex;
-        gap: 7px;
-        padding: 0 12px 10px;
-    }
-
-    .sip-room-slot-actions .sip-room-btn {
-        flex: 1;
-    }
+    .sip-room-entry-action:hover { text-decoration: underline; }
 
     .sip-room-empty {
-        padding: 22px 13px;
+        padding: 18px 12px;
         border: 1px dashed #dce4ef;
-        border-radius: 11px;
-        color: #8b99ab;
+        border-radius: 10px;
+        color: #8996a8;
         background: #fbfcfe;
         font-size: 10px;
         line-height: 1.7;
@@ -872,207 +685,56 @@
 
     .sip-room-empty-icon {
         display: block;
-        margin-bottom: 7px;
-        font-size: 24px;
+        margin-bottom: 5px;
+        font-size: 22px;
     }
 
-    /* Add group */
-
-    .sip-room-add-group {
-        margin-top: 15px;
-        padding: 14px;
-        border: 1px solid #e2eafb;
-        border-radius: 12px;
-        background: #f7faff;
-    }
-
-    .sip-room-add-head {
+    .sip-room-permanent-info {
         display: flex;
-        justify-content: space-between;
-        align-items: center;
+        align-items: flex-start;
         gap: 9px;
-        margin-bottom: 12px;
-    }
-
-    .sip-room-add-head strong {
-        color: #28568f;
-        font-size: 11px;
-        font-weight: 850;
-    }
-
-    .sip-room-add-head span {
-        color: #8a9ab0;
-        font-size: 9px;
-    }
-
-    .sip-room-field {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        margin-bottom: 10px;
-    }
-
-    .sip-room-field label {
-        color: #596a82;
-        font-size: 9px;
-        font-weight: 850;
-    }
-
-    .sip-room-field select {
-        width: 100%;
-        min-height: 39px;
-        padding: 8px 10px;
-        border: 1px solid #dfe7f1;
-        border-radius: 8px;
-        outline: none;
-        background: #fff;
-        color: #34445c;
-        font-size: 10px;
-    }
-
-    .sip-room-field select:focus {
-        border-color: #7da4d6;
-        box-shadow: 0 0 0 3px #3978d414;
-    }
-
-    .sip-room-hint {
-        margin: 2px 0 10px;
-        color: #8291a6;
+        margin-top: 13px;
+        padding: 10px 11px;
+        border-radius: 9px;
+        color: #64758c;
+        background: #f5f8fc;
         font-size: 9px;
         line-height: 1.6;
     }
 
-    .sip-room-add-group > .sip-room-btn,
-    .sip-room-add-group form > .sip-room-btn {
-        width: 100%;
+    .sip-room-permanent-info span:first-child {
+        color: #5480b8;
+        font-size: 13px;
     }
 
-    /* Footer actions */
-
-    .sip-room-footer {
+    .sip-room-card-actions {
         display: flex;
         flex-wrap: wrap;
         gap: 7px;
-        margin-top: 15px;
-        padding-top: 13px;
+        padding: 12px 17px;
         border-top: 1px solid #edf1f6;
+        background: #fbfcfe;
     }
 
-    .sip-room-footer form {
+    .sip-room-card-actions .sip-room-btn {
+        flex: 1;
+        min-width: 90px;
+    }
+
+    .sip-room-card-actions form {
         display: flex;
         flex: 1;
-        min-width: 0;
+        min-width: 90px;
         margin: 0;
     }
 
-    .sip-room-footer .sip-room-btn {
-        flex: 1;
-    }
-
-    /* Unassigned */
-
-    .sip-room-unassigned {
-        padding: 19px;
-        border: 1px solid #f0e2c5;
-        border-radius: 15px;
-        background: #fffdf8;
-    }
-
-    .sip-room-unassigned-head {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 14px;
-    }
-
-    .sip-room-unassigned h3 {
-        margin: 0;
-        color: #7d5520;
-        font-size: 14px;
-        font-weight: 850;
-    }
-
-    .sip-room-unassigned-description {
-        margin: 5px 0 0;
-        color: #9a8057;
-        font-size: 10px;
-        line-height: 1.7;
-    }
-
-    .sip-room-unassigned-count {
-        flex-shrink: 0;
-        padding: 6px 9px;
-        border-radius: 8px;
-        color: #9a641d;
-        background: #fff1d8;
-        font-size: 10px;
-        font-weight: 850;
-    }
-
-    .sip-room-unassigned-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 9px;
-    }
-
-    .sip-room-unassigned-item {
-        min-width: 0;
-        padding: 12px;
-        border: 1px solid #f0e7d6;
-        border-radius: 10px;
-        background: #fff;
-    }
-
-    .sip-room-unassigned-item strong {
-        display: block;
-        color: #46566b;
-        font-size: 10px;
-        line-height: 1.5;
-        overflow-wrap: anywhere;
-    }
-
-    .sip-room-unassigned-item small {
-        display: block;
-        margin-top: 6px;
-        color: #929daf;
-        font-size: 9px;
-        line-height: 1.6;
-    }
-
-    /* Management */
-
-    .sip-room-management {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 15px;
-        flex-wrap: wrap;
-        padding: 17px 19px;
-        border: 1px solid var(--room-line);
-        border-radius: 14px;
-        background: #fff;
-    }
-
-    .sip-room-management h3 {
-        margin: 0;
-        color: #293a52;
-        font-size: 13px;
-        font-weight: 850;
-    }
-
-    .sip-room-management p {
-        margin: 5px 0 0;
-        color: #8b98a9;
-        font-size: 10px;
-        line-height: 1.6;
-    }
+    .sip-room-card-actions form button { width: 100%; }
 
     .sip-room-empty-state {
         grid-column: 1 / -1;
         padding: 42px 20px;
         border: 1px dashed #d8e1ed;
-        border-radius: 15px;
+        border-radius: 14px;
         background: #fff;
         text-align: center;
     }
@@ -1097,10 +759,33 @@
         line-height: 1.7;
     }
 
-    /* =========================================================
-       JADWAL MANUAL GURU
-    ========================================================= */
+    .sip-room-management {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        flex-wrap: wrap;
+        padding: 17px 19px;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: #fff;
+    }
 
+    .sip-room-management h3 {
+        margin: 0;
+        color: #293a52;
+        font-size: 13px;
+        font-weight: 850;
+    }
+
+    .sip-room-management p {
+        margin: 5px 0 0;
+        color: #8b98a9;
+        font-size: 10px;
+        line-height: 1.6;
+    }
+
+    /* PUSAT JADWAL UJIAN */
     .sip-manual-section {
         overflow: hidden;
         border: 1px solid #dce8f7;
@@ -1152,6 +837,32 @@
         line-height: 1.6;
     }
 
+    .sip-manual-header-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 9px;
+    }
+
+    .sip-manual-filter { border-color: #dce8f7; border-radius: 9px; }
+    .sip-manual-filter input { font-size: 10px; }
+
+    .sip-manual-filter-reset {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 34px;
+        padding: 8px 11px;
+        border: 1px solid #e5eaf1;
+        border-radius: 8px;
+        color: #526177;
+        background: #f4f6f9;
+        text-decoration: none;
+        font-size: 10px;
+        font-weight: 800;
+    }
+
     .sip-manual-total {
         flex-shrink: 0;
         padding: 7px 10px;
@@ -1163,9 +874,7 @@
         font-weight: 850;
     }
 
-    .sip-manual-list {
-        padding: 0 20px;
-    }
+    .sip-manual-list { padding: 0 20px; }
 
     .sip-manual-item {
         display: flex;
@@ -1176,9 +885,7 @@
         border-bottom: 1px solid #edf1f6;
     }
 
-    .sip-manual-item:last-child {
-        border-bottom: 0;
-    }
+    .sip-manual-item:last-child { border-bottom: 0; }
 
     .sip-manual-main {
         display: flex;
@@ -1199,9 +906,7 @@
         font-size: 17px;
     }
 
-    .sip-manual-info {
-        min-width: 0;
-    }
+    .sip-manual-info { min-width: 0; }
 
     .sip-manual-title-row {
         display: flex;
@@ -1227,20 +932,10 @@
         font-weight: 850;
     }
 
-    .sip-manual-badge.ongoing {
-        color: #168354;
-        background: #eaf8f1;
-    }
-
-    .sip-manual-badge.finished {
-        color: #52647b;
-        background: #edf1f5;
-    }
-
-    .sip-manual-badge.cancelled {
-        color: #b43d48;
-        background: #fff0f0;
-    }
+    .sip-manual-badge.ongoing { color: #168354; background: #eaf8f1; }
+    .sip-manual-badge.finished { color: #52647b; background: #edf1f5; }
+    .sip-manual-badge.cancelled { color: #b43d48; background: #fff0f0; }
+    .sip-manual-badge.pending { color: #a66a1d; background: #fff4df; }
 
     .sip-manual-meta {
         display: flex;
@@ -1257,9 +952,7 @@
         gap: 5px;
     }
 
-    .sip-manual-meta i {
-        color: #5480b8;
-    }
+    .sip-manual-meta i { color: #5480b8; }
 
     .sip-manual-assignment {
         margin-top: 9px;
@@ -1268,17 +961,9 @@
         font-weight: 800;
     }
 
-    .sip-manual-assignment.pending {
-        color: #b77927;
-    }
-
-    .sip-manual-action {
-        flex-shrink: 0;
-    }
-
-    .sip-manual-action form {
-        margin: 0;
-    }
+    .sip-manual-assignment.pending { color: #b77927; }
+    .sip-manual-action { flex-shrink: 0; }
+    .sip-manual-action form { margin: 0; }
 
     .sip-manual-sync-btn {
         display: inline-flex;
@@ -1294,19 +979,10 @@
         font-size: 9px;
         font-weight: 850;
         cursor: pointer;
-        transition: background .2s, transform .2s;
     }
 
-    .sip-manual-sync-btn:hover {
-        background: #173c78;
-        transform: translateY(-1px);
-    }
-
-    .sip-manual-sync-btn:disabled {
-        opacity: .5;
-        cursor: not-allowed;
-        transform: none;
-    }
+    .sip-manual-sync-btn:hover { background: #173c78; }
+    .sip-manual-sync-btn:disabled { opacity: .5; cursor: not-allowed; }
 
     .sip-manual-locked {
         color: #8996a8;
@@ -1316,36 +992,260 @@
 
     .sip-manual-empty {
         padding: 30px 15px;
-        text-align: center;
         color: #8996a8;
         font-size: 10px;
         line-height: 1.7;
+        text-align: center;
     }
 
     .sip-manual-empty-icon {
         display: block;
         margin-bottom: 8px;
-        color: #9aabc1;
         font-size: 27px;
     }
 
-    /* Responsive */
+    .sip-schedule-center { border-color: #dce6f2; }
 
-    @media (max-width: 1100px) {
-        .sip-room-stats {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
+    .sip-schedule-summary {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+    }
 
-        .sip-room-grid {
-            grid-template-columns: 1fr;
-        }
+    .sip-schedule-summary-label {
+        color: #8290a3;
+        font-size: 9px;
+        font-weight: 700;
+    }
 
-        .sip-room-unassigned-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
+    .sip-schedule-summary strong {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #344c6c;
+        font-size: 11px;
+        font-weight: 850;
+    }
+
+    .sip-schedule-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 13px 20px;
+        border-bottom: 1px solid #edf1f6;
+        background: #fbfcfe;
+    }
+
+    .sip-schedule-tabs {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-wrap: wrap;
+    }
+
+    .sip-schedule-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 34px;
+        padding: 7px 11px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        color: #6d7c90;
+        background: transparent;
+        font: inherit;
+        font-size: 9px;
+        font-weight: 800;
+        cursor: pointer;
+    }
+
+    .sip-schedule-tab:hover { color: #2457a6; background: #eef4fc; }
+    .sip-schedule-tab.active { color: #2457a6; border-color: #dce8f8; background: #eaf2ff; }
+
+    .sip-schedule-tab span {
+        display: inline-grid;
+        place-items: center;
+        min-width: 19px;
+        height: 19px;
+        padding: 0 5px;
+        border-radius: 20px;
+        color: #61738d;
+        background: #edf1f6;
+        font-size: 8px;
+    }
+
+    .sip-schedule-tab.active span { color: #2457a6; background: #d8e7fb; }
+
+    .sip-schedule-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: min(100%, 255px);
+        min-height: 35px;
+        padding: 0 11px;
+        border: 1px solid #e3eaf2;
+        border-radius: 8px;
+        color: #8a98aa;
+        background: #fff;
+    }
+
+    .sip-schedule-search input {
+        width: 100%;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        color: #34445c;
+        background: transparent;
+        font: inherit;
+        font-size: 10px;
+    }
+
+    .sip-schedule-item[hidden] { display: none !important; }
+    .sip-schedule-import-icon { color: #9a6a25; background: #fff5e7; }
+
+    .sip-schedule-source {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 7px;
+        border-radius: 20px;
+        color: #94651e;
+        background: #fff5e6;
+        font-size: 8px;
+        font-weight: 850;
+    }
+
+    .sip-schedule-source.manual { color: #2864a8; background: #edf4ff; }
+
+    .sip-schedule-import-form {
+        display: flex;
+        flex-shrink: 0;
+        align-items: flex-end;
+        gap: 7px;
+        width: min(100%, 340px);
+    }
+
+    .sip-schedule-import-form form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+        width: 100%;
+        margin: 0;
+    }
+
+    .sip-schedule-import-form label {
+        color: #63748a;
+        font-size: 9px;
+        font-weight: 800;
+    }
+
+    .sip-schedule-import-form select {
+        width: 100%;
+        min-height: 35px;
+        padding: 7px 9px;
+        border: 1px solid #dfe7f1;
+        border-radius: 8px;
+        outline: none;
+        color: #34445c;
+        background: #fff;
+        font-size: 10px;
+    }
+
+    .sip-schedule-import-form .sip-manual-sync-btn { width: 100%; }
+
+    .sip-schedule-no-result {
+        padding: 30px 15px;
+        color: #8996a8;
+        text-align: center;
+    }
+
+    .sip-schedule-no-result i {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 23px;
+    }
+
+    .sip-schedule-no-result strong,
+    .sip-schedule-no-result span {
+        display: block;
+        font-size: 10px;
+    }
+
+    .sip-schedule-no-result strong {
+        margin-bottom: 5px;
+        color: #526177;
+        font-weight: 850;
+    }
+
+    .sip-schedule-footer {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 12px 20px;
+        border-top: 1px solid #edf1f6;
+        color: #718198;
+        background: #fbfcfe;
+        font-size: 9px;
+        line-height: 1.6;
+    }
+
+    .sip-schedule-footer i { margin-top: 1px; color: #4d7eb8; }
+
+    /* RESPONSIVE */
+    @media (max-width: 1050px) {
+        .sip-room-grid { grid-template-columns: 1fr; }
+        .sip-room-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     @media (max-width: 700px) {
+        .sip-room-page { gap: 17px; }
+        .sip-room-hero { padding: 21px; }
+        .sip-room-hero h1 { font-size: 21px; }
+        .sip-room-date-card { width: 100%; }
+        .sip-room-section-heading { align-items: stretch; }
+        .sip-room-date-filter { width: 100%; }
+        .sip-room-date-filter input { flex: 1; min-width: 0; }
+
+        .sip-room-card-header { padding: 13px; }
+        .sip-room-card-content { padding: 12px 13px 14px; }
+        .sip-room-card-actions { padding: 11px 13px; }
+
+        .sip-room-card-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .sip-room-card-actions form { grid-column: 1 / -1; }
+        .sip-room-card-actions .sip-room-btn { width: 100%; }
+        .sip-room-management { align-items: stretch; }
+        .sip-room-management .sip-room-btn { width: 100%; }
+
+        .sip-schedule-toolbar {
+            align-items: stretch;
+            flex-direction: column;
+            padding: 12px 14px;
+        }
+
+        .sip-schedule-tabs {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        .sip-schedule-tab {
+            justify-content: center;
+            padding: 7px 5px;
+            font-size: 8px;
+        }
+
+        .sip-schedule-search,
+        .sip-schedule-import-form { width: 100%; max-width: none; }
+
+        .sip-schedule-summary { justify-content: flex-start; }
+        .sip-schedule-footer { padding: 11px 14px; }
+
         .sip-manual-item {
             align-items: flex-start;
             flex-direction: column;
@@ -1353,111 +1253,24 @@
 
         .sip-manual-action,
         .sip-manual-action form,
-        .sip-manual-sync-btn {
-            width: 100%;
-        }
-    }
-
-    @media (max-width: 650px) {
-        .sip-room-page {
-            gap: 17px;
-        }
-
-        .sip-room-hero {
-            padding: 21px;
-            border-radius: 15px;
-        }
-
-        .sip-room-hero h1 {
-            font-size: 21px;
-        }
-
-        .sip-room-date-card {
-            width: 100%;
-        }
-
-        .sip-room-stats {
-            gap: 8px;
-        }
-
-        .sip-room-stat {
-            gap: 9px;
-            padding: 12px 10px;
-        }
-
-        .sip-room-stat-icon {
-            width: 35px;
-            height: 35px;
-            font-size: 15px;
-        }
-
-        .sip-room-stat-value {
-            font-size: 20px;
-        }
-
-        .sip-room-stat-label {
-            font-size: 9px;
-        }
-
-        .sip-room-section-heading {
-            align-items: stretch;
-        }
-
-        .sip-room-date-filter {
-            width: 100%;
-        }
-
-        .sip-room-date-filter input {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .sip-room-card {
-            padding: 13px;
-        }
-
-        .sip-room-name {
-            font-size: 14px;
-        }
-
-        .sip-room-status {
-            padding: 5px 7px;
-            font-size: 8px;
-        }
-
-        .sip-room-capacity {
-            padding: 13px;
-        }
-
-        .sip-room-unassigned-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .sip-room-management {
-            align-items: stretch;
-        }
-
-        .sip-room-management .sip-room-btn {
-            width: 100%;
-        }
-
-        .sip-room-footer {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .sip-room-footer form {
-            grid-column: 1 / -1;
-        }
+        .sip-manual-sync-btn { width: 100%; }
 
         .sip-manual-header {
             align-items: flex-start;
+            flex-direction: column;
             padding: 15px;
         }
 
-        .sip-manual-list {
-            padding: 0 14px;
+        .sip-manual-header-actions {
+            width: 100%;
+            align-items: stretch;
+            flex-direction: column;
         }
+
+        .sip-manual-filter { width: 100%; }
+        .sip-manual-filter input { flex: 1; min-width: 0; }
+        .sip-manual-total { align-self: flex-start; }
+        .sip-manual-list { padding: 0 14px; }
 
         .sip-manual-meta {
             flex-direction: column;
@@ -1465,30 +1278,34 @@
         }
     }
 
-    @media (max-width: 380px) {
+    @media (max-width: 430px) {
+        .sip-room-stats { gap: 8px; }
+
         .sip-room-stat {
             align-items: flex-start;
             flex-direction: column;
+            gap: 8px;
+            padding: 12px 10px;
         }
 
-        .sip-room-card-top {
-            flex-wrap: wrap;
-        }
+        .sip-room-stat-icon { width: 34px; height: 34px; }
+        .sip-room-stat-value { font-size: 20px; }
+        .sip-room-name { font-size: 13px; }
 
-        .sip-room-group-count strong {
-            font-size: 15px;
-        }
-
-        .sip-room-slot-head {
+        .sip-room-card-header {
             align-items: flex-start;
             flex-direction: column;
         }
+
+        .sip-room-capacity-value { font-size: 21px; }
+        .sip-room-schedule-slot-header { align-items: flex-start; }
+        .sip-room-entry-count { font-size: 13px; }
     }
 </style>
 
 <div class="sip-room-page">
 
-    {{-- Notifikasi --}}
+    {{-- NOTIFIKASI --}}
     @if(session('success'))
         <div class="sip-room-alert success">
             <span>✓</span>
@@ -1510,7 +1327,7 @@
         </div>
     @endif
 
-    {{-- Hero --}}
+    {{-- HERO --}}
     <section class="sip-room-hero">
         <div class="sip-room-hero-content">
             <div>
@@ -1538,9 +1355,8 @@
         </div>
     </section>
 
-    {{-- Statistik --}}
+    {{-- STATISTIK --}}
     <section class="sip-room-stats">
-
         <div class="sip-room-stat">
             <div class="sip-room-stat-icon blue">🏫</div>
             <div>
@@ -1572,14 +1388,12 @@
                 <div class="sip-room-stat-label">Ujian Selesai</div>
             </div>
         </div>
-
     </section>
 
-    {{-- Judul dan filter --}}
+    {{-- JUDUL DAN FILTER DAFTAR RUANG --}}
     <section class="sip-room-section-heading">
         <div>
             <h2 class="sip-room-section-title">Daftar Ruang Ujian</h2>
-
             <p class="sip-room-section-description">
                 Pantau jadwal ujian dan peserta berdasarkan ruangan permanen
                 yang telah ditentukan.
@@ -1591,11 +1405,7 @@
             method="GET"
             class="sip-room-date-filter">
 
-            <input
-                type="date"
-                name="date"
-                value="{{ $selectedDate }}"
-                required>
+            <input type="date" name="date" value="{{ $selectedDate }}" required>
 
             <button class="sip-room-btn primary" type="submit">
                 Tampilkan
@@ -1603,7 +1413,7 @@
         </form>
     </section>
 
-    {{-- Daftar ruangan --}}
+    {{-- DAFTAR RUANGAN --}}
     <section class="sip-room-grid">
 
         @forelse($rooms as $room)
@@ -1611,10 +1421,9 @@
             @php
                 /*
                 |--------------------------------------------------------------------------
-                | JADWAL IMPOR YANG MEMILIKI PESERTA DI RUANGAN INI
+                | JADWAL IMPOR DI RUANGAN
                 |--------------------------------------------------------------------------
                 */
-
                 $importedRoomSchedules = $dailySchedules
                     ->filter(function ($item) use ($room) {
                         $execution = $item->examSchedule;
@@ -1625,24 +1434,21 @@
 
                         return $execution->roomAssignments
                             ->contains(function ($assignment) use ($room) {
-                                return (int) $assignment->exam_room_id ===
-                                    (int) $room->id;
+                                return (int) $assignment->exam_room_id === (int) $room->id;
                             });
                     })
                     ->values();
 
                 /*
                 |--------------------------------------------------------------------------
-                | JADWAL MANUAL GURU YANG MEMILIKI PESERTA DI RUANGAN INI
+                | JADWAL MANUAL GURU DI RUANGAN
                 |--------------------------------------------------------------------------
                 */
-
                 $manualRoomSchedules = $dailyManualSchedules
                     ->filter(function ($item) use ($room) {
                         return $item->roomAssignments
                             ->contains(function ($assignment) use ($room) {
-                                return (int) $assignment->exam_room_id ===
-                                    (int) $room->id;
+                                return (int) $assignment->exam_room_id === (int) $room->id;
                             });
                     })
                     ->map(function ($item) {
@@ -1659,22 +1465,10 @@
                     })
                     ->values();
 
-                /*
-                |--------------------------------------------------------------------------
-                | GABUNGKAN JADWAL IMPOR DAN MANUAL
-                |--------------------------------------------------------------------------
-                */
-
                 $roomSchedules = $importedRoomSchedules
                     ->merge($manualRoomSchedules)
                     ->sortBy('start_time')
                     ->values();
-
-                /*
-                |--------------------------------------------------------------------------
-                | KELOMPOK WAKTU
-                |--------------------------------------------------------------------------
-                */
 
                 $timeSlots = $roomSchedules->groupBy(function ($item) use ($formatTime) {
                     return $formatTime($item->start_time) . '|' .
@@ -1684,7 +1478,6 @@
                 $slotData = collect();
 
                 foreach ($timeSlots as $slotKey => $slotItems) {
-
                     $slotAssignments = collect();
 
                     foreach ($slotItems as $slotItem) {
@@ -1696,9 +1489,7 @@
                             ->roomAssignments
                             ->where('exam_room_id', $room->id);
 
-                        $slotAssignments = $slotAssignments->merge(
-                            $roomAssignments
-                        );
+                        $slotAssignments = $slotAssignments->merge($roomAssignments);
                     }
 
                     $slotAssignments = $slotAssignments
@@ -1714,17 +1505,14 @@
 
                 /*
                 |--------------------------------------------------------------------------
-                | ANGGOTA PERMANEN DAN KAPASITAS RUANGAN
+                | KAPASITAS RUANGAN
                 |--------------------------------------------------------------------------
                 */
-
                 $permanentMemberCount = $room->members
                     ? $room->members->count()
                     : 0;
 
                 $capacity = max(0, (int) $room->capacity);
-
-                $maximumOccupancy = $permanentMemberCount;
 
                 $percentage = $capacity > 0
                     ? min(100, ($permanentMemberCount / $capacity) * 100)
@@ -1736,12 +1524,6 @@
                     ? 'full'
                     : ($percentage >= 80 ? 'warning' : '');
 
-                /*
-                |--------------------------------------------------------------------------
-                | DATA KELOMPOK
-                |--------------------------------------------------------------------------
-                */
-
                 $firstRoomSchedule = $roomSchedules
                     ->first(fn ($item) => $item->examSchedule)
                     ?->examSchedule;
@@ -1751,21 +1533,17 @@
 
             <article class="sip-room-card">
 
-                {{-- Identitas ruangan --}}
-                <div class="sip-room-card-top">
+                {{-- IDENTITAS RUANGAN --}}
+                <div class="sip-room-card-header">
                     <div class="sip-room-identity">
                         <div class="sip-room-building-icon">🏫</div>
 
                         <div>
-                            <h3 class="sip-room-name">
-                                {{ $room->name }}
-                            </h3>
+                            <h3 class="sip-room-name">{{ $room->name }}</h3>
 
                             <div class="sip-room-location">
                                 {{ $room->location ?: 'Lokasi belum ditentukan' }}
-                                · Kapasitas {{ $room->capacity }} siswa
-                                <br>
-                                {{ $permanentMemberCount }} anggota permanen
+                                · Kapasitas {{ $capacity }} siswa
                             </div>
                         </div>
                     </div>
@@ -1775,85 +1553,73 @@
                     </span>
                 </div>
 
-                {{-- Kapasitas anggota permanen --}}
-                <div class="sip-room-capacity">
-                    <div class="sip-room-capacity-top">
-                        <div>
-                            <div class="sip-room-capacity-value">
-                                {{ $permanentMemberCount }}
-                                <small>/ {{ $capacity }}</small>
-                            </div>
+                <div class="sip-room-card-content">
 
-                            <div class="sip-room-capacity-label">
-                                Anggota permanen terdaftar di ruangan
-                            </div>
-                        </div>
-
-                        <div class="sip-room-capacity-remaining">
-                            <strong>{{ $remaining }}</strong>
-                            <span>Kursi tersedia</span>
-                        </div>
-                    </div>
-
-                    <div class="sip-room-progress">
-                        <div
-                            class="sip-room-progress-fill {{ $capacityClass }}"
-                            data-width="{{ $percentage }}">
-                        </div>
-                    </div>
-
-                    <div class="sip-room-capacity-meta">
-                        <span>
-                            {{ $roomGroupCount }} kelompok jadwal
-                        </span>
-
-                        <span>
-                            {{ number_format($percentage, 0) }}% kapasitas terisi
-                        </span>
-                    </div>
-                </div>
-
-                {{-- Kelompok ujian --}}
-                <div class="sip-room-groups-heading">
-                    <strong>Kelompok ujian dalam ruangan</strong>
-
-                    <span class="sip-room-count">
-                        {{ $roomGroupCount }} Kelompok
-                    </span>
-                </div>
-
-                @if($roomSchedules->isNotEmpty())
-
-                    <div class="sip-room-slot-list">
-
-                        @foreach($slotData as $slot)
-
-                            @php
-                                [$slotStart, $slotEnd] = explode('|', $slot['key']);
-                            @endphp
-
-                            <div class="sip-room-slot">
-
-                                <div class="sip-room-slot-head">
-                                    <span class="sip-room-slot-time">
-                                        ◷ {{ $slotStart }} – {{ $slotEnd }}
-                                    </span>
-
-                                    <span class="sip-room-slot-total">
-                                        {{ $slot['count'] }} siswa ditempatkan
-                                    </span>
+                    {{-- KAPASITAS --}}
+                    <div class="sip-room-capacity-panel">
+                        <div class="sip-room-capacity-top">
+                            <div>
+                                <div class="sip-room-capacity-label">
+                                    Anggota permanen terdaftar
                                 </div>
 
-                                <div class="sip-room-slot-body">
+                                <div class="sip-room-capacity-value">
+                                    {{ $permanentMemberCount }}
+                                    <small>/ {{ $capacity }} siswa</small>
+                                </div>
+                            </div>
 
-                                    @foreach($slot['items'] as $groupIndex => $item)
+                            <div class="sip-room-capacity-remaining">
+                                <strong>{{ $remaining }}</strong>
+                                <span>Kursi tersedia</span>
+                            </div>
+                        </div>
 
+                        <div class="sip-room-progress">
+                            <div
+                                class="sip-room-progress-fill {{ $capacityClass }}"
+                                data-width="{{ $percentage }}">
+                            </div>
+                        </div>
+
+                        <div class="sip-room-capacity-meta">
+                            <span>{{ $permanentMemberCount }} anggota ruangan</span>
+                            <span>{{ number_format($percentage, 0) }}% terisi</span>
+                        </div>
+                    </div>
+
+                    {{-- DAFTAR KELOMPOK UJIAN --}}
+                    <div class="sip-room-schedule-heading">
+                        <strong>Jadwal di ruangan ini</strong>
+                        <span class="sip-room-count">{{ $roomGroupCount }} Kelompok</span>
+                    </div>
+
+                    @if($roomSchedules->isNotEmpty())
+
+                        <div class="sip-room-schedule-list">
+
+                            @foreach($slotData as $slot)
+                                @php
+                                    [$slotStart, $slotEnd] = explode('|', $slot['key']);
+                                @endphp
+
+                                <div class="sip-room-schedule-slot">
+
+                                    <div class="sip-room-schedule-slot-header">
+                                        <span class="sip-room-schedule-time">
+                                            ◷ {{ $slotStart }} – {{ $slotEnd }}
+                                        </span>
+
+                                        <span class="sip-room-slot-total">
+                                            {{ $slot['count'] }} siswa
+                                        </span>
+                                    </div>
+
+                                    @foreach($slot['items'] as $item)
                                         @php
                                             $execution = $item->examSchedule;
 
-                                            $status = strtolower(
-                                                $execution?->status ?? 'not_linked'
-                                            );
+                                            $status = strtolower($execution?->status ?? 'not_linked');
 
                                             $statusLabel = match($status) {
                                                 'ongoing' => 'Berlangsung',
@@ -1887,95 +1653,70 @@
                                                 : 0;
                                         @endphp
 
-                                        <div class="sip-room-group-row">
-
-                                            <div class="sip-room-group-main">
-
-                                                <span class="sip-room-group-marker color-{{ $groupIndex % 6 }}"></span>
-
-                                                <div>
-                                                    <h4 class="sip-room-group-title">
-                                                        {{ $className }} — {{ $subjectName }}
-                                                    </h4>
-
-                                                    <div class="sip-room-group-package">
-                                                        {{ $examName }}
-                                                    </div>
-
-                                                    <span class="sip-room-group-status {{ $statusClass }}">
-                                                        {{ $statusLabel }}
-                                                    </span>
+                                        <div class="sip-room-schedule-entry">
+                                            <div class="sip-room-entry-info">
+                                                <div class="sip-room-entry-title">
+                                                    {{ $className }} — {{ $subjectName }}
                                                 </div>
 
+                                                <div class="sip-room-entry-subtitle">
+                                                    {{ $examName }}
+                                                </div>
+
+                                                <span class="sip-room-group-status {{ $statusClass }}">
+                                                    {{ $statusLabel }}
+                                                </span>
+
+                                                @if($execution)
+                                                    <div>
+                                                        <a
+                                                            href="{{ route('pengawas.monitoring.show', $execution->id) }}"
+                                                            class="sip-room-entry-action">
+                                                            Pantau ujian <span>→</span>
+                                                        </a>
+                                                    </div>
+                                                @endif
                                             </div>
 
-                                            <div class="sip-room-group-count">
-                                                <strong>{{ $assignedCount }}</strong>
-                                                <span>siswa</span>
+                                            <div class="sip-room-entry-right">
+                                                <strong class="sip-room-entry-count">
+                                                    {{ $assignedCount }}
+                                                </strong>
+                                                <span class="sip-room-entry-count-label">siswa</span>
                                             </div>
-
                                         </div>
-
                                     @endforeach
 
                                 </div>
+                            @endforeach
 
-                                @foreach($slot['items'] as $item)
+                        </div>
 
-                                    @if($item->examSchedule)
+                    @else
 
-                                        <div class="sip-room-slot-actions">
-                                            <a
-                                                class="sip-room-btn soft"
-                                                href="{{ route('pengawas.monitoring.show', $item->examSchedule->id) }}">
+                        <div class="sip-room-empty">
+                            <span class="sip-room-empty-icon">▦</span>
+                            Belum ada kelompok ujian di ruangan ini
+                            pada tanggal terpilih.
+                        </div>
 
-                                                Pantau {{ $item->classRoom->name ?? 'Kelompok' }} →
+                    @endif
 
-                                            </a>
-                                        </div>
-
-                                    @endif
-
-                                @endforeach
-
-                            </div>
-
-                        @endforeach
-
+                    {{-- INFORMASI ANGGOTA PERMANEN --}}
+                    <div class="sip-room-permanent-info">
+                        <span>ⓘ</span>
+                        <div>
+                            <strong>Penempatan permanen.</strong>
+                            Peserta ujian ditempatkan berdasarkan anggota
+                            permanen ruangan ini. Siswa tetap berada di ruangan
+                            yang sama pada setiap jadwal ujian.
+                        </div>
                     </div>
-
-                @else
-
-                    <div class="sip-room-empty">
-                        <span class="sip-room-empty-icon">▦</span>
-
-                        Belum ada kelompok ujian di ruangan ini
-                        pada tanggal terpilih.
-                    </div>
-
-                @endif
-
-                {{-- Informasi penempatan permanen --}}
-                <div class="sip-room-add-group">
-
-                    <div class="sip-room-add-head">
-                        <strong>Anggota Ruangan Permanen</strong>
-
-                        <span>
-                            {{ $permanentMemberCount }} siswa
-                        </span>
-                    </div>
-
-                    <p class="sip-room-hint" style="margin-bottom:0">
-                        Peserta ujian ditempatkan otomatis berdasarkan daftar
-                        anggota permanen ruangan ini. Siswa tetap berada di
-                        ruangan yang sama pada setiap jadwal ujian.
-                    </p>
 
                 </div>
 
-                {{-- Aksi ruangan --}}
-                <div class="sip-room-footer">
+                {{-- AKSI RUANGAN --}}
+                <div class="sip-room-card-actions">
 
                     <a
                         href="{{ route('pengawas.rooms.manage', [
@@ -1984,9 +1725,7 @@
                             'date' => $selectedDate,
                         ]) }}"
                         class="sip-room-btn primary">
-
                         Kelola Siswa
-
                     </a>
 
                     <a
@@ -1995,21 +1734,16 @@
                             'date' => $selectedDate,
                         ]) }}"
                         class="sip-room-btn soft">
-
                         Detail Ruangan
-
                     </a>
 
                     <a
                         href="{{ route('pengawas.rooms.edit', $room->id) }}"
                         class="sip-room-btn neutral">
-
                         Edit Ruang
-
                     </a>
 
                     @if($room->is_active)
-
                         <form
                             action="{{ route('pengawas.rooms.destroy', $room->id) }}"
                             method="POST"
@@ -2021,9 +1755,7 @@
                             <button type="submit" class="sip-room-btn danger">
                                 Nonaktifkan
                             </button>
-
                         </form>
-
                     @endif
 
                 </div>
@@ -2034,9 +1766,7 @@
 
             <div class="sip-room-empty-state">
                 <div class="sip-room-empty-state-icon">🏫</div>
-
                 <h3>Belum Ada Ruang Fisik</h3>
-
                 <p>
                     Belum ada ruang fisik yang terdaftar.
                     Tambahkan ruangan terlebih dahulu untuk mulai
@@ -2048,40 +1778,225 @@
 
     </section>
 
-    {{-- =========================================================
-         JADWAL MANUAL DARI GURU
-    ========================================================== --}}
-
-    <section class="sip-manual-section">
+    {{-- PUSAT JADWAL UJIAN: IMPOR DAN MANUAL GURU --}}
+    <section class="sip-manual-section sip-schedule-center">
 
         <div class="sip-manual-header">
 
             <div class="sip-manual-heading">
-
                 <div class="sip-manual-heading-icon">
-                    <i class="fas fa-calendar-check"></i>
+                    <i class="fas fa-calendar-alt"></i>
                 </div>
 
                 <div>
-                    <h3>Jadwal Ujian dari Guru</h3>
-
+                    <h3>Pusat Jadwal Ujian</h3>
                     <p>
-                        Jadwal yang dibuat Guru melalui menu Jadwal Ujian.
-                        Sinkronkan peserta agar masuk ke ruangan permanen masing-masing.
+                        Kelola jadwal dari impor dan jadwal yang dibuat Guru
+                        dalam satu tempat. Tanggal mengikuti filter operasional di atas.
                     </p>
                 </div>
-
             </div>
 
-            <span class="sip-manual-total">
-                {{ $visibleManualSchedules->count() }} Jadwal
-            </span>
+            <div class="sip-schedule-summary">
+                <span class="sip-schedule-summary-label">Tanggal ditampilkan</span>
+                <strong>
+                    <i class="far fa-calendar"></i>
+                    {{ Carbon::parse($selectedDate)->locale('id')->translatedFormat('d F Y') }}
+                </strong>
+                <span class="sip-manual-total">
+                    {{ $dailySchedules->count() + $visibleManualSchedules->count() }} Jadwal
+                </span>
+            </div>
 
         </div>
 
-        <div class="sip-manual-list">
+        <div class="sip-schedule-toolbar">
 
-            @forelse($visibleManualSchedules as $manualSchedule)
+            <div class="sip-schedule-tabs" role="tablist" aria-label="Filter jenis jadwal">
+                <button type="button" class="sip-schedule-tab active" data-schedule-tab="all">
+                    Semua
+                    <span>{{ $dailySchedules->count() + $visibleManualSchedules->count() }}</span>
+                </button>
+
+                <button type="button" class="sip-schedule-tab" data-schedule-tab="import">
+                    <i class="fas fa-file-import"></i>
+                    Jadwal Impor
+                    <span>{{ $dailySchedules->count() }}</span>
+                </button>
+
+                <button type="button" class="sip-schedule-tab" data-schedule-tab="manual">
+                    <i class="fas fa-chalkboard-teacher"></i>
+                    Manual Guru
+                    <span>{{ $visibleManualSchedules->count() }}</span>
+                </button>
+            </div>
+
+            <div class="sip-schedule-search">
+                <i class="fas fa-search"></i>
+                <input
+                    type="search"
+                    id="sipScheduleSearch"
+                    placeholder="Cari mapel, kelas, atau paket..."
+                    aria-label="Cari jadwal ujian">
+            </div>
+
+        </div>
+
+        <div class="sip-manual-list sip-schedule-list" id="sipScheduleList">
+
+            {{-- JADWAL IMPOR --}}
+            @foreach($dailySchedules as $item)
+
+                @php
+                    $linkedExamId = $item->examSchedule?->exam_id ?? '';
+
+                    $importSubjectName = $item->subject->name
+                        ?? $item->subject->nama
+                        ?? 'Mata Pelajaran';
+
+                    $importClassName = $item->classRoom->name ?? '-';
+
+                    $importIsLinked = !empty($linkedExamId);
+                    $importAssignments = $item->examSchedule
+                        ? $item->examSchedule->roomAssignments
+                        : collect();
+
+                    $importAssignmentCount = $importAssignments
+                        ->unique('student_id')
+                        ->count();
+
+                    $importIsSynchronized = $importIsLinked
+                        && $importAssignments->isNotEmpty();
+
+                    $importStatusLabel = $importIsSynchronized
+                        ? 'Sudah sinkron'
+                        : ($importIsLinked ? 'Menunggu sinkronisasi' : 'Belum terhubung');
+                @endphp
+
+                <article
+                    class="sip-manual-item sip-schedule-item"
+                    data-schedule-type="import"
+                    data-search="{{ strtolower($importSubjectName . ' ' . $importClassName . ' ' . ($item->source ?? '') . ' ' . ($item->examSchedule?->exam?->title ?? '')) }}">
+
+                    <div class="sip-manual-main">
+
+                        <div class="sip-manual-item-icon sip-schedule-import-icon">
+                            <i class="fas fa-file-import"></i>
+                        </div>
+
+                        <div class="sip-manual-info">
+
+                            <div class="sip-manual-title-row">
+                                <strong class="sip-manual-title">
+                                    {{ $importClassName }} — {{ $importSubjectName }}
+                                </strong>
+
+                                <span class="sip-manual-badge {{ $importIsSynchronized ? 'finished' : ($importIsLinked ? 'pending' : 'cancelled') }}">
+                                    {{ $importStatusLabel }}
+                                </span>
+
+                                <span class="sip-schedule-source">IMPOR</span>
+                            </div>
+
+                            <div class="sip-manual-meta">
+                                <span>
+                                    <i class="fas fa-calendar"></i>
+                                    {{ Carbon::parse($item->exam_date)->locale('id')->translatedFormat('d F Y') }}
+                                </span>
+
+                                <span>
+                                    <i class="fas fa-clock"></i>
+                                    {{ $formatTime($item->start_time) }} – {{ $formatTime($item->end_time) }}
+                                </span>
+
+                                <span>
+                                    <i class="fas fa-layer-group"></i>
+                                    {{ $item->source ?: 'Jadwal impor' }}
+                                </span>
+
+                                @if($importIsLinked)
+                                    <span>
+                                        <i class="fas fa-book"></i>
+                                        {{ $item->examSchedule?->exam?->title ?? 'Paket ujian terhubung' }}
+                                    </span>
+                                @endif
+                            </div>
+
+                            <div class="sip-manual-assignment {{ $importIsSynchronized ? '' : 'pending' }}">
+                                <i class="fas {{ $importIsSynchronized ? 'fa-users' : 'fa-info-circle' }}"></i>
+                                {{ $importIsSynchronized
+                                    ? $importAssignmentCount . ' siswa sudah ditempatkan ke ruang ujian'
+                                    : ($importIsLinked
+                                        ? 'Paket ujian sudah terhubung, peserta belum ditempatkan'
+                                        : 'Pilih paket ujian yang sesuai untuk melanjutkan') }}
+                            </div>
+
+                        </div>
+                    </div>
+
+                    @if(!$importIsSynchronized)
+                        <div class="sip-schedule-import-form">
+                            <form
+                                method="POST"
+                                action="{{ route('pengawas.rooms.groups.store', $rooms->firstWhere('is_active', true)?->id ?? $rooms->first()?->id) }}"
+                                class="add-group-form">
+
+                                @csrf
+
+                                <input type="hidden" name="timetable_id" value="{{ $item->id }}">
+
+                                <label for="exam-select-{{ $item->id }}">Paket ujian</label>
+
+                                <select
+                                    name="exam_id"
+                                    id="exam-select-{{ $item->id }}"
+                                    class="exam-select"
+                                    required>
+
+                                    <option value="">Pilih paket ujian</option>
+
+                                    @foreach($availableExams as $exam)
+                                        @if((int) $exam->subject_id === (int) $item->subject_id)
+                                            <option
+                                                value="{{ $exam->id }}"
+                                                @selected((string) $linkedExamId === (string) $exam->id)>
+                                                {{ $exam->title }}
+                                                @if($exam->package_type)
+                                                    — {{ ucfirst(str_replace('_', ' ', $exam->package_type)) }}
+                                                @endif
+                                            </option>
+                                        @endif
+                                    @endforeach
+
+                                </select>
+
+                                <button
+                                    type="submit"
+                                    class="sip-manual-sync-btn"
+                                    @disabled(!$rooms->where('is_active', true)->isNotEmpty())>
+
+                                    <i class="fas fa-link"></i>
+                                    {{ $importIsLinked ? 'Sinkronkan Peserta' : 'Hubungkan & Sinkronkan' }}
+
+                                </button>
+
+                            </form>
+                        </div>
+                    @else
+                        <div class="sip-manual-action">
+                            <span class="sip-manual-locked">
+                                <i class="fas fa-check-circle"></i>
+                                Peserta sudah tersinkron
+                            </span>
+                        </div>
+                    @endif
+
+                </article>
+
+            @endforeach
+
+            {{-- JADWAL MANUAL DARI GURU --}}
+            @foreach($visibleManualSchedules as $manualSchedule)
 
                 @php
                     $manualExam = $manualSchedule->exam;
@@ -2118,20 +2033,28 @@
                     $manualSubjectName = $manualSubject->name
                         ?? $manualSubject->nama
                         ?? 'Mata Pelajaran';
+
+                    $manualSearchText = strtolower(
+                        ($manualExam?->title ?? '') . ' ' .
+                        $manualSubjectName . ' ' .
+                        ($manualClass?->name ?? '')
+                    );
                 @endphp
 
-                <article class="sip-manual-item">
+                <article
+                    class="sip-manual-item sip-schedule-item"
+                    data-schedule-type="manual"
+                    data-search="{{ $manualSearchText }}">
 
                     <div class="sip-manual-main">
 
                         <div class="sip-manual-item-icon">
-                            <i class="fas fa-file-alt"></i>
+                            <i class="fas fa-chalkboard-teacher"></i>
                         </div>
 
                         <div class="sip-manual-info">
 
                             <div class="sip-manual-title-row">
-
                                 <strong class="sip-manual-title">
                                     {{ $manualExam?->title ?? 'Ujian tanpa judul' }}
                                 </strong>
@@ -2140,10 +2063,10 @@
                                     {{ $manualStatusLabel }}
                                 </span>
 
+                                <span class="sip-schedule-source manual">MANUAL GURU</span>
                             </div>
 
                             <div class="sip-manual-meta">
-
                                 <span>
                                     <i class="fas fa-book"></i>
                                     {{ $manualSubjectName }}
@@ -2162,23 +2085,16 @@
                                 <span>
                                     <i class="fas fa-clock"></i>
                                     {{ $formatTime($manualSchedule->start_time) }}
-                                    –
-                                    {{ $formatTime($manualSchedule->end_time) }}
+                                    – {{ $formatTime($manualSchedule->end_time) }}
                                 </span>
-
                             </div>
 
                             <div class="sip-manual-assignment {{ $manualAssignmentCount === 0 ? 'pending' : '' }}">
-
                                 <i class="fas fa-users"></i>
-
-                                {{ $manualAssignmentCount }}
-                                siswa sudah ditempatkan
-
+                                {{ $manualAssignmentCount }} siswa sudah ditempatkan
                             </div>
 
                         </div>
-
                     </div>
 
                     <div class="sip-manual-action">
@@ -2193,13 +2109,9 @@
 
                                 @csrf
 
-                                <button
-                                    type="submit"
-                                    class="sip-manual-sync-btn">
-
+                                <button type="submit" class="sip-manual-sync-btn">
                                     <i class="fas fa-sync-alt"></i>
                                     Sinkronkan Peserta
-
                                 </button>
 
                             </form>
@@ -2217,317 +2129,42 @@
 
                 </article>
 
-            @empty
+            @endforeach
 
+            <div class="sip-schedule-no-result" id="sipScheduleNoResult" style="display:none">
+                <i class="fas fa-search"></i>
+                <strong>Jadwal tidak ditemukan</strong>
+                <span>Coba kata kunci lain atau pilih tab jadwal yang berbeda.</span>
+            </div>
+
+            @if($dailySchedules->isEmpty() && $visibleManualSchedules->isEmpty())
                 <div class="sip-manual-empty">
-
                     <span class="sip-manual-empty-icon">
                         <i class="fas fa-calendar-times"></i>
                     </span>
-
-                    <strong>Belum Ada Jadwal Manual Guru</strong>
-
+                    <strong>Belum Ada Jadwal Ujian</strong>
                     <p>
-                        Belum ditemukan jadwal manual Guru.
-                        Jadwal akan muncul di sini setelah Guru membuat dan menyimpannya.
+                        Tidak ditemukan jadwal impor maupun jadwal manual Guru
+                        pada {{ Carbon::parse($selectedDate)->locale('id')->translatedFormat('d F Y') }}.
+                        Pilih tanggal lain melalui filter tanggal di atas.
                     </p>
-
                 </div>
+            @endif
 
-            @endforelse
+        </div>
 
+        <div class="sip-schedule-footer">
+            <i class="fas fa-info-circle"></i>
+            Peserta akan ditempatkan berdasarkan anggota ruangan permanen.
+            Pastikan paket ujian sudah sesuai sebelum melakukan sinkronisasi.
         </div>
 
     </section>
 
-    {{-- Jadwal belum memiliki paket ujian --}}
-    <section class="sip-room-unassigned">
-
-        <div class="sip-room-unassigned-head">
-
-            <div>
-                <h3>Jadwal Impor Belum Terhubung</h3>
-
-                <p class="sip-room-unassigned-description">
-                    Jadwal berikut belum memiliki paket ujian yang valid.
-                    Hubungkan dengan paket ujian yang sesuai sebelum
-                    sistem membuat penempatan peserta.
-                </p>
-            </div>
-
-            <span class="sip-room-unassigned-count">
-                {{ $unlinkedSchedules->count() }} Jadwal
-            </span>
-
-        </div>
-
-        @if($unlinkedSchedules->isNotEmpty())
-
-            <div class="sip-room-unassigned-grid">
-
-                @foreach($unlinkedSchedules as $item)
-
-                    <div class="sip-room-unassigned-item">
-
-                        <strong>
-                            {{ $item->classRoom->name ?? '-' }} —
-                            {{ $item->subject->name ?? $item->subject->nama ?? 'Mata Pelajaran' }}
-                        </strong>
-
-                        <small>
-                            {{ $formatTime($item->start_time) }}–{{ $formatTime($item->end_time) }}
-
-                            <br>
-
-                            {{ $item->source ?: 'Jadwal impor' }}
-
-                            <br>
-                            <strong style="color:#b77927">
-                                Paket ujian belum terhubung
-                            </strong>
-                        </small>
-
-                    </div>
-
-                @endforeach
-
-            </div>
-
-        @else
-
-            <div class="sip-room-empty">
-                Semua jadwal pada tanggal ini sudah memiliki
-                atau tidak memerlukan penghubung paket ujian.
-            </div>
-
-        @endif
-
-    </section>
-
-    {{-- Jadwal sudah terhubung tetapi belum disinkronkan --}}
-    <section class="sip-room-unassigned">
-
-        <div class="sip-room-unassigned-head">
-
-            <div>
-                <h3>Jadwal Menunggu Sinkronisasi Ruangan</h3>
-
-                <p class="sip-room-unassigned-description">
-                    Paket ujian sudah terhubung, tetapi belum ditemukan
-                    penempatan peserta. Periksa daftar anggota permanen
-                    dan jalankan sinkronisasi melalui penghubung jadwal.
-                </p>
-            </div>
-
-            <span class="sip-room-unassigned-count">
-                {{ $unsynchronizedSchedules->count() }} Jadwal
-            </span>
-
-        </div>
-
-        @if($unsynchronizedSchedules->isNotEmpty())
-
-            <div class="sip-room-unassigned-grid">
-
-                @foreach($unsynchronizedSchedules as $item)
-
-                    <div class="sip-room-unassigned-item">
-
-                        <strong>
-                            {{ $item->classRoom->name ?? '-' }} —
-                            {{ $item->subject->name ?? $item->subject->nama ?? 'Mata Pelajaran' }}
-                        </strong>
-
-                        <small>
-                            {{ $formatTime($item->start_time) }}–{{ $formatTime($item->end_time) }}
-
-                            <br>
-
-                            {{ $item->source ?: 'Jadwal impor' }}
-
-                            <br>
-
-                            Paket:
-                            {{ $item->examSchedule?->exam?->title ?? '-' }}
-
-                            <br>
-
-                            <strong style="color:#b77927">
-                                Belum ada penempatan peserta
-                            </strong>
-                        </small>
-
-                    </div>
-
-                @endforeach
-
-            </div>
-
-        @else
-
-            <div class="sip-room-empty">
-                Tidak ada jadwal terhubung yang menunggu sinkronisasi
-                pada tanggal ini.
-            </div>
-
-        @endif
-
-    </section>
-
-    {{-- Penghubung jadwal dengan paket ujian --}}
+    {{-- MANAJEMEN RUANGAN --}}
     <section class="sip-room-management">
-
-        <div>
-            <h3>Penghubung Jadwal dan Paket Ujian</h3>
-
-            <p>
-                Hubungkan jadwal impor dengan paket ujian yang sesuai.
-                Setelah terhubung, sistem akan menempatkan siswa berdasarkan
-                daftar ruangan permanen, bukan berdasarkan pilihan ruangan manual.
-            </p>
-        </div>
-
-    </section>
-
-    @if($pendingSchedules->isNotEmpty())
-
-        <section class="sip-room-grid">
-
-            @foreach($pendingSchedules as $item)
-
-                @php
-                    $linkedExamId = $item->examSchedule?->exam_id ?? '';
-
-                    $subjectName = $item->subject->name
-                        ?? $item->subject->nama
-                        ?? 'Mata Pelajaran';
-
-                    $className = $item->classRoom->name ?? '-';
-                @endphp
-
-                <article class="sip-room-card">
-
-                    <div class="sip-room-card-top">
-
-                        <div class="sip-room-identity">
-
-                            <div class="sip-room-building-icon">📋</div>
-
-                            <div>
-                                <h3 class="sip-room-name">
-                                    {{ $className }} — {{ $subjectName }}
-                                </h3>
-
-                                <div class="sip-room-location">
-                                    {{ Carbon::parse($item->exam_date)->locale('id')->translatedFormat('l, d F Y') }}
-                                    <br>
-                                    {{ $formatTime($item->start_time) }}
-                                    – {{ $formatTime($item->end_time) }}
-                                </div>
-                            </div>
-
-                        </div>
-
-                        <span class="sip-room-status off">
-                            {{ $linkedExamId ? 'Belum Sinkron' : 'Belum Terhubung' }}
-                        </span>
-
-                    </div>
-
-                    <div class="sip-room-add-group">
-
-                        <div class="sip-room-add-head">
-                            <strong>Hubungkan Paket Ujian</strong>
-
-                            <span>
-                                Jadwal #{{ $item->id }}
-                            </span>
-                        </div>
-
-                        <form
-                            method="POST"
-                            action="{{ route('pengawas.rooms.groups.store', $rooms->firstWhere('is_active', true)?->id ?? $rooms->first()?->id) }}"
-                            class="add-group-form">
-
-                            @csrf
-
-                            <input
-                                type="hidden"
-                                name="timetable_id"
-                                value="{{ $item->id }}">
-
-                            <div class="sip-room-field">
-
-                                <label>Paket ujian</label>
-
-                                <select
-                                    name="exam_id"
-                                    class="exam-select"
-                                    required>
-
-                                    <option value="">
-                                        -- Pilih paket ujian --
-                                    </option>
-
-                                    @foreach($availableExams as $exam)
-
-                                        @if((int) $exam->subject_id === (int) $item->subject_id)
-
-                                            <option
-                                                value="{{ $exam->id }}"
-                                                @selected((string) $linkedExamId === (string) $exam->id)>
-
-                                                {{ $exam->title }}
-
-                                                @if($exam->package_type)
-                                                    — {{ ucfirst(str_replace('_', ' ', $exam->package_type)) }}
-                                                @endif
-
-                                            </option>
-
-                                        @endif
-
-                                    @endforeach
-
-                                </select>
-
-                            </div>
-
-                            <p class="sip-room-hint">
-                                Setelah paket dihubungkan, penempatan siswa
-                                akan mengikuti ruangan permanen masing-masing.
-                                Pilih salah satu ruangan aktif yang memiliki
-                                anggota dari kelas ini untuk menjalankan proses
-                                sinkronisasi.
-                            </p>
-
-                            <button
-                                type="submit"
-                                class="sip-room-btn primary"
-                                @disabled(!$rooms->where('is_active', true)->isNotEmpty())>
-
-                                Hubungkan dan Sinkronkan
-
-                            </button>
-
-                        </form>
-
-                    </div>
-
-                </article>
-
-            @endforeach
-
-        </section>
-
-    @endif
-
-    {{-- Manajemen ruangan --}}
-    <section class="sip-room-management">
-
         <div>
             <h3>Manajemen Ruang Fisik</h3>
-
             <p>
                 Data ruangan dan anggota permanen tidak berubah setiap hari.
                 Jadwal dan pembagian peserta mengikuti jadwal ujian yang aktif.
@@ -2537,11 +2174,8 @@
         <a
             href="{{ route('pengawas.rooms.create') }}"
             class="sip-room-btn primary">
-
             ＋ Tambah Ruang Fisik
-
         </a>
-
     </section>
 
 </div>
@@ -2551,22 +2185,78 @@ document.addEventListener('DOMContentLoaded', function () {
 
     /*
     |--------------------------------------------------------------------------
-    | PROGRESS KAPASITAS
+    | PROGRESS KAPASITAS RUANGAN
     |--------------------------------------------------------------------------
     */
+    document.querySelectorAll('.sip-room-progress-fill[data-width]')
+        .forEach(function (element) {
+            const width = Number(element.dataset.width || 0);
 
-    document.querySelectorAll(
-        '.sip-room-progress-fill[data-width]'
-    ).forEach(function (element) {
+            const safeWidth = Number.isFinite(width)
+                ? Math.max(0, Math.min(100, width))
+                : 0;
 
-        const width = Number(element.dataset.width || 0);
+            element.style.width = safeWidth + '%';
+        });
 
-        const safeWidth = Number.isFinite(width)
-            ? Math.max(0, Math.min(100, width))
-            : 0;
+    /*
+    |--------------------------------------------------------------------------
+    | FILTER TAB DAN PENCARIAN PUSAT JADWAL
+    |--------------------------------------------------------------------------
+    */
+    const scheduleTabs = document.querySelectorAll('[data-schedule-tab]');
+    const scheduleItems = document.querySelectorAll('.sip-schedule-item');
+    const scheduleSearch = document.getElementById('sipScheduleSearch');
+    const scheduleNoResult = document.getElementById('sipScheduleNoResult');
 
-        element.style.width = safeWidth + '%';
+    let activeScheduleType = 'all';
+
+    function filterScheduleItems() {
+        const keyword = (scheduleSearch?.value || '').trim().toLowerCase();
+        let visibleCount = 0;
+
+        scheduleItems.forEach(function (item) {
+            const type = item.dataset.scheduleType || '';
+            const searchableText = item.dataset.search || '';
+
+            const matchesType =
+                activeScheduleType === 'all' || type === activeScheduleType;
+
+            const matchesKeyword =
+                keyword === '' || searchableText.includes(keyword);
+
+            const isVisible = matchesType && matchesKeyword;
+
+            item.hidden = !isVisible;
+
+            if (isVisible) visibleCount++;
+        });
+
+        if (scheduleNoResult) {
+            scheduleNoResult.style.display =
+                scheduleItems.length > 0 && visibleCount === 0 ? 'block' : 'none';
+        }
+    }
+
+    scheduleTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+            activeScheduleType = tab.dataset.scheduleTab || 'all';
+
+            scheduleTabs.forEach(function (otherTab) {
+                otherTab.classList.toggle('active', otherTab === tab);
+                otherTab.setAttribute(
+                    'aria-selected',
+                    otherTab === tab ? 'true' : 'false'
+                );
+            });
+
+            filterScheduleItems();
+        });
     });
+
+    if (scheduleSearch) {
+        scheduleSearch.addEventListener('input', filterScheduleItems);
+    }
 
 });
 </script>

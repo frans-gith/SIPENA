@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Pengawas;
 
 use App\Http\Controllers\Controller;
 use App\Models\ExamSchedule;
-use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +11,9 @@ use Illuminate\Validation\Rule;
 
 class AttendanceController extends Controller
 {
+    /**
+     * Memastikan hanya Pengawas yang dapat mengakses fitur absensi.
+     */
     private function authorizePengawas(): void
     {
         abort_unless(
@@ -22,22 +24,45 @@ class AttendanceController extends Controller
     }
 
     /**
+     * Mengambil siswa yang sudah disinkronkan ke jadwal ujian.
+     */
+    private function getAssignedStudents(ExamSchedule $schedule)
+    {
+        $schedule->loadMissing([
+            'roomAssignments.student.user',
+        ]);
+
+        return $schedule->roomAssignments
+            ->pluck('student')
+            ->filter()
+            ->unique('id')
+            ->sortBy('full_name')
+            ->values();
+    }
+
+    /**
      * Daftar jadwal yang dapat dipilih untuk absensi.
      */
     public function index()
     {
         $this->authorizePengawas();
 
-        $schedules = ExamSchedule::with([
-            'exam',
-            'classRoom',
-            'examRoom',
-        ])
-        ->orderByDesc('exam_date')
-        ->orderBy('start_time')
-        ->get();
+        $schedules = ExamSchedule::query()
+            ->with([
+                'exam',
+                'classRoom',
+                'examRoom',
+            ])
+            ->whereHas('roomAssignments')
+            ->withCount('roomAssignments')
+            ->orderByDesc('exam_date')
+            ->orderBy('start_time')
+            ->get();
 
-        return view('pengawas.attendance.index', compact('schedules'));
+        return view(
+            'pengawas.attendance.index',
+            compact('schedules')
+        );
     }
 
     /**
@@ -51,49 +76,47 @@ class AttendanceController extends Controller
             'exam',
             'classRoom',
             'examRoom',
+            'roomAssignments.student.user',
         ])->findOrFail($scheduleId);
 
-        $className = $schedule->classRoom->name ?? null;
+        $students = $this->getAssignedStudents($schedule);
 
         abort_if(
-            !$className,
+            $students->isEmpty(),
             422,
-            'Jadwal ujian belum memiliki kelas.'
+            'Belum ada peserta yang disinkronkan ke jadwal ujian ini.'
         );
-
-        // Normalisasi nama kelas:
-        // "X A" akan dianggap sama dengan "XA".
-        $normalizeClass = function ($value) {
-            return strtoupper(
-                preg_replace('/\s+/', '', trim((string) $value))
-            );
-        };
-
-        $normalizedClass = $normalizeClass($className);
-
-        $students = Student::with('user')
-            ->orderBy('full_name')
-            ->get()
-            ->filter(function ($student) use (
-                $normalizeClass,
-                $normalizedClass
-            ) {
-                return $normalizeClass($student->class_name)
-                    === $normalizedClass;
-            })
-            ->values();
 
         $records = DB::table('attendance_records')
             ->where('exam_schedule_id', $schedule->id)
+            ->whereIn('student_id', $students->pluck('id'))
             ->get()
             ->keyBy('student_id');
+
+        /*
+         * Memasangkan data absensi ke objek siswa
+         * agar dapat dibaca oleh Blade.
+         */
+        foreach ($students as $student) {
+            $record = $records->get($student->id);
+
+            $student->attendance_status = match ($record?->status) {
+                'hadir' => 'hadir',
+                'sakit' => 'sakit',
+                'izin' => 'izin',
+                'tidak_hadir' => 'alpha',
+                default => null,
+            };
+
+            $student->attendance_notes = null;
+        }
 
         $summary = [
             'total' => $students->count(),
             'hadir' => $records->where('status', 'hadir')->count(),
-            'tidak_hadir' => $records->where('status', 'tidak_hadir')->count(),
-            'izin' => $records->where('status', 'izin')->count(),
             'sakit' => $records->where('status', 'sakit')->count(),
+            'izin' => $records->where('status', 'izin')->count(),
+            'alpha' => $records->where('status', 'tidak_hadir')->count(),
         ];
 
         return view('pengawas.attendance.show', compact(
@@ -106,53 +129,58 @@ class AttendanceController extends Controller
 
     /**
      * Menyimpan absensi siswa.
+     *
+     * Format input mengikuti Blade:
+     * attendance[student_id] = hadir/sakit/izin/alpha
      */
     public function store(Request $request, $scheduleId)
     {
         $this->authorizePengawas();
 
-        $schedule = ExamSchedule::with('classRoom')
-            ->findOrFail($scheduleId);
+        $schedule = ExamSchedule::with([
+            'roomAssignments.student',
+        ])->findOrFail($scheduleId);
 
-        $className = $schedule->classRoom->name ?? null;
+        $students = $this->getAssignedStudents($schedule);
 
-        abort_if(!$className, 422, 'Kelas ujian belum ditentukan.');
+        abort_if(
+            $students->isEmpty(),
+            422,
+            'Belum ada peserta yang disinkronkan ke jadwal ujian ini.'
+        );
 
-        $normalizeClass = function ($value) {
-            return strtoupper(
-                preg_replace('/\s+/', '', trim((string) $value))
-            );
-        };
+        /*
+         * Validasi sesuai nama input pada Blade.
+         */
+        $validated = $request->validate([
+            'attendance' => [
+                'required',
+                'array',
+                'min:1',
+            ],
 
-        $normalizedClass = $normalizeClass($className);
-
-        $students = Student::query()
-            ->get()
-            ->filter(function ($student) use (
-                $normalizeClass,
-                $normalizedClass
-            ) {
-                return $normalizeClass($student->class_name)
-                    === $normalizedClass;
-            });
-
-        $request->validate([
-            'attendances' => ['required', 'array'],
-            'attendances.*' => [
+            'attendance.*' => [
                 'required',
                 Rule::in([
                     'hadir',
-                    'tidak_hadir',
-                    'izin',
                     'sakit',
+                    'izin',
+                    'alpha',
                 ]),
             ],
+        ], [
+            'attendance.required' => 'Silakan pilih status kehadiran siswa.',
+            'attendance.*.required' => 'Semua siswa wajib memiliki status kehadiran.',
+            'attendance.*.in' => 'Status kehadiran tidak valid.',
         ]);
 
-        $attendanceData = $request->input('attendances');
+        $attendanceData = $validated['attendance'];
 
-        // Pastikan ID siswa yang dikirim memang berasal dari kelas jadwal ini.
-        $allowedStudentIds = $students->pluck('id')
+        /*
+         * ID siswa yang benar-benar ditugaskan ke jadwal ini.
+         */
+        $allowedStudentIds = $students
+            ->pluck('id')
             ->map(fn ($id) => (string) $id)
             ->all();
 
@@ -161,25 +189,47 @@ class AttendanceController extends Controller
             array_keys($attendanceData)
         );
 
+        /*
+         * Tolak jika terdapat ID siswa di luar peserta jadwal.
+         */
         abort_if(
             count(array_diff(
                 $submittedStudentIds,
                 $allowedStudentIds
             )) > 0,
             422,
-            'Terdapat siswa yang tidak termasuk dalam kelas ujian ini.'
+            'Terdapat siswa yang tidak termasuk peserta jadwal ujian ini.'
         );
+
+        /*
+         * Konversi status Blade ke status database.
+         *
+         * alpha -> tidak_hadir
+         */
+        $statusMapping = [
+            'hadir' => 'hadir',
+            'sakit' => 'sakit',
+            'izin' => 'izin',
+            'alpha' => 'tidak_hadir',
+        ];
 
         DB::transaction(function () use (
             $attendanceData,
             $schedule,
-            $students
+            $students,
+            $statusMapping
         ) {
             foreach ($students as $student) {
+                $studentId = (string) $student->id;
 
-                if (!array_key_exists($student->id, $attendanceData)) {
+                if (!array_key_exists(
+                    $studentId,
+                    $attendanceData
+                )) {
                     continue;
                 }
+
+                $selectedStatus = $attendanceData[$studentId];
 
                 DB::table('attendance_records')->updateOrInsert(
                     [
@@ -188,7 +238,7 @@ class AttendanceController extends Controller
                     ],
                     [
                         'pengawas_id' => Auth::id(),
-                        'status' => $attendanceData[$student->id],
+                        'status' => $statusMapping[$selectedStatus],
                         'checked_at' => now(),
                         'updated_at' => now(),
                         'created_at' => now(),

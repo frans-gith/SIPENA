@@ -110,7 +110,8 @@ class ExamMonitoringService
      * Mengambil seluruh siswa dalam kelas jadwal,
      * termasuk siswa yang belum mempunyai sesi ujian.
      *
-     * exam_room_students tidak dijadikan syarat peserta.
+     * exam_room_students tidak dijadikan syarat peserta
+     * untuk monitoring jadwal umum.
      */
     private function getClassParticipants(ExamSchedule $schedule)
     {
@@ -333,10 +334,12 @@ class ExamMonitoringService
     /**
      * MONITORING BERDASARKAN RUANG FISIK DAN TANGGAL.
      *
-     * Satu ruangan dapat memiliki banyak kelas
-     * dan mata pelajaran dalam satu hari.
+     * Sumber penempatan ruangan:
+     * - exam_room_students
+     * - exam_room_id pada exam_timetables (data lama)
+     * - exam_room_id pada exam_schedules (data lama)
      *
-     * Sumber jadwal: exam_timetables.
+     * Mendukung jadwal impor dan jadwal manual guru.
      */
     public function getRoomDetail($roomId, $date = null)
     {
@@ -347,64 +350,50 @@ class ExamMonitoringService
             : Carbon::now($timezone)->toDateString();
 
         /*
-         * Ambil timetable yang ditempatkan pada ruangan ini.
-         * Jadwal yang belum terhubung ke exam_schedules
-         * tetap ditampilkan sebagai informasi timetable.
-         */
+        |--------------------------------------------------------------------------
+        | 1. AMBIL JADWAL IMPOR
+        |--------------------------------------------------------------------------
+        */
+
         $timetables = ExamTimetable::query()
             ->with([
                 'subject',
                 'classRoom',
                 'examRoom',
-                'examSchedule.exam',
+                'examSchedule.exam.subject',
                 'examSchedule.classRoom',
                 'examSchedule.examRoom',
+                'examSchedule.sessions.student.user',
+                'examSchedule.sessions.answers',
             ])
             ->whereDate('exam_date', $date)
             ->where(function ($query) use ($roomId) {
                 $query->where('exam_room_id', $roomId)
+
+                    // Kompatibilitas jadwal lama.
                     ->orWhereHas('examSchedule', function ($scheduleQuery) use ($roomId) {
                         $scheduleQuery->where('exam_room_id', $roomId);
+                    })
+
+                    // Penempatan aktual melalui exam_room_students.
+                    ->orWhereHas('examSchedule.roomAssignments', function ($assignmentQuery) use ($roomId) {
+                        $assignmentQuery->where('exam_room_id', $roomId);
                     });
             })
             ->orderBy('start_time')
             ->orderBy('class_room_id')
             ->get();
 
-        $groups = $timetables->map(function ($timetable) {
-            $schedule = $timetable->examSchedule;
+        /*
+        |--------------------------------------------------------------------------
+        | 2. HELPER PEMBENTUK GROUP JADWAL
+        |--------------------------------------------------------------------------
+        */
 
-            $group = [
-                'timetable' => $timetable,
-                'schedule' => $schedule,
-                'subject' => $timetable->subject,
-                'class_room' => $timetable->classRoom,
-                'exam_name' => $schedule->exam->name
-                    ?? $timetable->subject->name
-                    ?? 'Ujian',
-                'class_name' => $timetable->classRoom->name ?? '-',
-                'start_time' => $timetable->start_time,
-                'end_time' => $timetable->end_time,
-                'students' => collect(),
-                'activities' => collect(),
-                'summary' => [
-                    'total' => 0,
-                    'not_started' => 0,
-                    'in_progress' => 0,
-                    'finished' => 0,
-                    'locked' => 0,
-                ],
-                'is_linked' => (bool) $schedule,
-            ];
-
-            if (!$schedule) {
-                $group['monitoring_status'] = 'not_linked';
-
-                return $group;
-            }
-
+        $makeLinkedGroup = function ($schedule, $timetable = null) use ($roomId) {
             $schedule->loadMissing([
                 'exam',
+                'exam.subject',
                 'classRoom',
                 'sessions.student.user',
                 'sessions.answers',
@@ -415,23 +404,176 @@ class ExamMonitoringService
                     $session->answers->count();
             });
 
-            $students = $this->getClassParticipants($schedule);
+            /*
+             * Ambil siswa yang benar-benar ditempatkan
+             * pada ruangan ini untuk jadwal tersebut.
+             */
+            $assignedStudentIds = DB::table('exam_room_students')
+                ->where('exam_room_id', $roomId)
+                ->where('exam_schedule_id', $schedule->id)
+                ->pluck('student_id');
+
+            /*
+             * Batasi peserta berdasarkan penempatan ruangan.
+             */
+            $students = $this->getClassParticipants($schedule)
+                ->whereIn('student_id', $assignedStudentIds)
+                ->values();
 
             $activities = $this->getActivities($students);
 
-            $group['students'] = $students;
-            $group['activities'] = $activities;
-            $group['summary'] = $this->makeSummary($students);
-            $group['monitoring_status'] =
-                $this->getScheduleStatus($schedule);
+            return [
+                'timetable' => $timetable,
+                'schedule' => $schedule,
 
-            return $group;
+                'subject' => $timetable
+                    ? $timetable->subject
+                    : ($schedule->exam->subject ?? null),
+
+                'class_room' => $timetable
+                    ? $timetable->classRoom
+                    : $schedule->classRoom,
+
+                'exam_name' => $schedule->exam->name
+                    ?? ($timetable->subject->name ?? 'Ujian'),
+
+                'class_name' => $timetable
+                    ? ($timetable->classRoom->name ?? '-')
+                    : ($schedule->classRoom->name ?? '-'),
+
+                'start_time' => $timetable
+                    ? $timetable->start_time
+                    : $schedule->start_time,
+
+                'end_time' => $timetable
+                    ? $timetable->end_time
+                    : $schedule->end_time,
+
+                'students' => $students,
+                'activities' => $activities,
+                'summary' => $this->makeSummary($students),
+
+                'is_linked' => true,
+
+                'monitoring_status' => $this->getScheduleStatus($schedule),
+            ];
+        };
+
+        /*
+        |--------------------------------------------------------------------------
+        | 3. BENTUK GROUP JADWAL IMPOR
+        |--------------------------------------------------------------------------
+        */
+
+        $groups = $timetables->map(function ($timetable) use ($makeLinkedGroup) {
+            $schedule = $timetable->examSchedule;
+
+            /*
+             * Jadwal impor yang belum terhubung dengan paket ujian
+             * tetap ditampilkan sebagai informasi jadwal.
+             */
+            if (!$schedule) {
+                return [
+                    'timetable' => $timetable,
+                    'schedule' => null,
+                    'subject' => $timetable->subject,
+                    'class_room' => $timetable->classRoom,
+
+                    'exam_name' => $timetable->subject->name
+                        ?? 'Ujian',
+
+                    'class_name' => $timetable->classRoom->name
+                        ?? '-',
+
+                    'start_time' => $timetable->start_time,
+                    'end_time' => $timetable->end_time,
+
+                    'students' => collect(),
+                    'activities' => collect(),
+
+                    'summary' => [
+                        'total' => 0,
+                        'not_started' => 0,
+                        'in_progress' => 0,
+                        'finished' => 0,
+                        'locked' => 0,
+                    ],
+
+                    'is_linked' => false,
+                    'monitoring_status' => 'not_linked',
+                ];
+            }
+
+            return $makeLinkedGroup($schedule, $timetable);
         });
+
+        /*
+        |--------------------------------------------------------------------------
+        | 4. AMBIL JADWAL MANUAL GURU
+        |--------------------------------------------------------------------------
+        |
+        | Jadwal manual tidak mempunyai record exam_timetables.
+        | Ambil langsung dari exam_schedules berdasarkan
+        | penempatan aktual di exam_room_students.
+        |
+        */
+
+        $linkedScheduleIds = $timetables
+            ->pluck('exam_schedule_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $manualSchedules = ExamSchedule::query()
+            ->with([
+                'exam.subject',
+                'classRoom',
+                'sessions.student.user',
+                'sessions.answers',
+            ])
+            ->whereDate('exam_date', $date)
+            ->whereHas('roomAssignments', function ($query) use ($roomId) {
+                $query->where('exam_room_id', $roomId);
+            })
+            ->when(
+                $linkedScheduleIds->isNotEmpty(),
+                function ($query) use ($linkedScheduleIds) {
+                    $query->whereNotIn('id', $linkedScheduleIds);
+                }
+            )
+            ->orderBy('start_time')
+            ->orderBy('class_room_id')
+            ->get();
+
+        foreach ($manualSchedules as $schedule) {
+            $groups->push(
+                $makeLinkedGroup($schedule, null)
+            );
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | 5. URUTKAN GROUP BERDASARKAN WAKTU
+        |--------------------------------------------------------------------------
+        */
+
+        $groups = $groups
+            ->sortBy(function ($group) {
+                return $group['start_time'] ?? '00:00:00';
+            })
+            ->values();
+
+        /*
+        |--------------------------------------------------------------------------
+        | 6. GABUNGKAN PESERTA DAN AKTIVITAS
+        |--------------------------------------------------------------------------
+        */
 
         $allStudents = $groups
             ->flatMap(function ($group) {
                 return $group['students'];
-            });
+            })
+            ->values();
 
         $allActivities = $groups
             ->flatMap(function ($group) {
@@ -441,28 +583,47 @@ class ExamMonitoringService
             ->take(200)
             ->values();
 
+        /*
+        |--------------------------------------------------------------------------
+        | 7. RINGKASAN MONITORING RUANGAN
+        |--------------------------------------------------------------------------
+        */
+
         $summary = [
             'total_groups' => $groups->count(),
+
             'linked_groups' => $groups
                 ->where('is_linked', true)
                 ->count(),
+
             'unlinked_groups' => $groups
                 ->where('is_linked', false)
                 ->count(),
+
             'total_students' => $allStudents->count(),
+
             'not_started' => $allStudents
                 ->where('monitoring_status', 'not_started')
                 ->count(),
+
             'in_progress' => $allStudents
                 ->where('monitoring_status', 'in_progress')
                 ->count(),
+
             'finished' => $allStudents
                 ->where('monitoring_status', 'finished')
                 ->count(),
+
             'locked' => $allStudents
                 ->where('monitoring_status', 'locked')
                 ->count(),
         ];
+
+        /*
+        |--------------------------------------------------------------------------
+        | 8. KEMBALIKAN DATA
+        |--------------------------------------------------------------------------
+        */
 
         return [
             'room_id' => (int) $roomId,

@@ -6,6 +6,118 @@
 
 @section('content')
 
+@php
+    use Carbon\Carbon;
+
+    $schedules = collect($schedules ?? []);
+
+    $selectedDate = request('date', '');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Membentuk tanggal dan waktu ujian
+    |--------------------------------------------------------------------------
+    */
+
+    $getScheduleDateTime = function ($schedule, $field) {
+        $value = $schedule->{$field} ?? null;
+
+        if (!$value) {
+            return null;
+        }
+
+        $valueString = (string) $value;
+
+        // Jika kolom berisi datetime lengkap.
+        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $valueString)) {
+            return Carbon::parse($valueString, 'Asia/Jakarta');
+        }
+
+        // Jika kolom hanya berisi jam.
+        if (!$schedule->exam_date) {
+            return null;
+        }
+
+        $examDate = Carbon::parse(
+            $schedule->exam_date,
+            'Asia/Jakarta'
+        )->toDateString();
+
+        return Carbon::parse(
+            $examDate . ' ' . $valueString,
+            'Asia/Jakarta'
+        );
+    };
+
+    /*
+    |--------------------------------------------------------------------------
+    | Filter berdasarkan tanggal ujian
+    |--------------------------------------------------------------------------
+    */
+
+    $filteredSchedules = $selectedDate
+        ? $schedules->filter(function ($item) use ($selectedDate) {
+            if (!$item->exam_date) {
+                return false;
+            }
+
+            return Carbon::parse(
+                $item->exam_date,
+                'Asia/Jakarta'
+            )->toDateString() === $selectedDate;
+        })->values()
+        : $schedules->values();
+
+    /*
+    |--------------------------------------------------------------------------
+    | Status jadwal
+    |--------------------------------------------------------------------------
+    */
+
+    $getScheduleStatus = function ($schedule) use ($getScheduleDateTime) {
+        $status = $schedule->status ?? 'published';
+
+        if (!in_array($status, ['cancelled', 'completed'])) {
+            $now = now('Asia/Jakarta');
+
+            $start = $getScheduleDateTime($schedule, 'start_time');
+            $end = $getScheduleDateTime($schedule, 'end_time');
+
+            if ($start && $end) {
+                if ($now->between($start, $end)) {
+                    $status = 'ongoing';
+                } elseif ($now->lt($start)) {
+                    $status = 'published';
+                } else {
+                    $status = 'completed';
+                }
+            }
+        }
+
+        return $status;
+    };
+
+    /*
+    |--------------------------------------------------------------------------
+    | Statistik
+    |--------------------------------------------------------------------------
+    */
+
+    $totalSchedules = $filteredSchedules->count();
+
+    $ongoingCount = $filteredSchedules->filter(
+        fn ($item) => $getScheduleStatus($item) === 'ongoing'
+    )->count();
+
+    $upcomingCount = $filteredSchedules->filter(
+        fn ($item) => $getScheduleStatus($item) === 'published'
+    )->count();
+
+    $completedCount = $filteredSchedules->filter(
+        fn ($item) => $getScheduleStatus($item) === 'completed'
+    )->count();
+@endphp
+
 <div class="attendance-page">
 
     {{-- HEADER --}}
@@ -33,8 +145,8 @@
             </div>
             <div>
                 <span>Total Jadwal</span>
-                <h3>{{ $schedules->count() }}</h3>
-                <small>Jadwal ujian tersedia</small>
+                <h3>{{ $totalSchedules }}</h3>
+                <small>Jadwal sesuai filter</small>
             </div>
         </div>
 
@@ -44,11 +156,7 @@
             </div>
             <div>
                 <span>Jadwal Berlangsung</span>
-                <h3>
-                    {{ $schedules->filter(function ($item) {
-                        return $item->status === 'ongoing';
-                    })->count() }}
-                </h3>
+                <h3>{{ $ongoingCount }}</h3>
                 <small>Ujian sedang berlangsung</small>
             </div>
         </div>
@@ -59,12 +167,7 @@
             </div>
             <div>
                 <span>Jadwal Mendatang</span>
-                <h3>
-                    {{ $schedules->filter(function ($item) {
-                        return $item->status === 'published'
-                            && now()->lt($item->start_time);
-                    })->count() }}
-                </h3>
+                <h3>{{ $upcomingCount }}</h3>
                 <small>Belum dimulai</small>
             </div>
         </div>
@@ -75,12 +178,7 @@
             </div>
             <div>
                 <span>Jadwal Selesai</span>
-                <h3>
-                    {{ $schedules->filter(function ($item) {
-                        return $item->status === 'completed'
-                            || now()->gt($item->end_time);
-                    })->count() }}
-                </h3>
+                <h3>{{ $completedCount }}</h3>
                 <small>Ujian telah berakhir</small>
             </div>
         </div>
@@ -93,39 +191,89 @@
         <div class="panel-heading">
             <div>
                 <h2>Daftar Jadwal Ujian</h2>
-                <p>Pilih jadwal untuk membuka halaman absensi peserta.</p>
+                <p>Pilih tanggal dan jadwal untuk membuka halaman absensi peserta.</p>
             </div>
 
             <div class="schedule-count">
                 <i class="fas fa-list-ul"></i>
-                {{ $schedules->count() }} Jadwal
+                {{ $totalSchedules }} Jadwal
             </div>
         </div>
 
         {{-- FILTER --}}
-        <div class="attendance-filter">
-            <div class="search-box">
-                <i class="fas fa-search"></i>
-                <input
-                    type="text"
-                    id="scheduleSearch"
-                    placeholder="Cari nama ujian atau kelas..."
-                    autocomplete="off"
-                >
+        <form method="GET"
+              action="{{ url()->current() }}"
+              class="attendance-filter">
+
+            <div class="filter-left">
+
+                <div class="date-filter">
+                    <label for="dateFilter">
+                        <i class="far fa-calendar-alt"></i>
+                        Tanggal Ujian
+                    </label>
+
+                    <input
+                        type="date"
+                        name="date"
+                        id="dateFilter"
+                        value="{{ $selectedDate }}"
+                    >
+                </div>
+
+                <button type="submit" class="filter-button">
+                    <i class="fas fa-filter"></i>
+                    Terapkan
+                </button>
+
+                @if($selectedDate)
+                    <a href="{{ url()->current() }}" class="reset-button">
+                        <i class="fas fa-undo"></i>
+                        Reset
+                    </a>
+                @endif
+
             </div>
 
-            <select id="statusFilter">
-                <option value="">Semua Status</option>
-                <option value="ongoing">Sedang Berlangsung</option>
-                <option value="published">Akan Datang</option>
-                <option value="completed">Selesai</option>
-                <option value="cancelled">Dibatalkan</option>
-            </select>
-        </div>
+            <div class="filter-right">
+
+                <div class="search-box">
+                    <i class="fas fa-search"></i>
+                    <input
+                        type="text"
+                        id="scheduleSearch"
+                        placeholder="Cari nama ujian atau kelas..."
+                        autocomplete="off"
+                    >
+                </div>
+
+                <select id="statusFilter">
+                    <option value="">Semua Status</option>
+                    <option value="ongoing">Sedang Berlangsung</option>
+                    <option value="published">Akan Datang</option>
+                    <option value="completed">Selesai</option>
+                    <option value="cancelled">Dibatalkan</option>
+                </select>
+
+            </div>
+
+        </form>
+
+        {{-- INFORMASI FILTER TANGGAL --}}
+        @if($selectedDate)
+            <div class="active-date-info">
+                <i class="fas fa-calendar-check"></i>
+                Menampilkan jadwal tanggal
+                <strong>
+                    {{ Carbon::parse($selectedDate)->locale('id')->translatedFormat('d F Y') }}
+                </strong>
+            </div>
+        @endif
 
         {{-- TABEL --}}
         <div class="table-wrapper">
             <table class="attendance-table">
+
                 <thead>
                     <tr>
                         <th width="55">No.</th>
@@ -140,20 +288,10 @@
 
                 <tbody id="scheduleTableBody">
 
-                    @forelse ($schedules as $index => $schedule)
+                    @forelse ($filteredSchedules as $index => $schedule)
 
                         @php
-                            $status = $schedule->status ?? 'published';
-
-                            if ($status !== 'cancelled' && $status !== 'completed') {
-                                if (now()->between($schedule->start_time, $schedule->end_time)) {
-                                    $status = 'ongoing';
-                                } elseif (now()->lt($schedule->start_time)) {
-                                    $status = 'published';
-                                } else {
-                                    $status = 'completed';
-                                }
-                            }
+                            $status = $getScheduleStatus($schedule);
 
                             $statusLabels = [
                                 'ongoing' => 'Berlangsung',
@@ -162,8 +300,21 @@
                                 'cancelled' => 'Dibatalkan',
                             ];
 
-                            $examName = $schedule->exam->name ?? 'Ujian';
+                            $examName = $schedule->exam->name
+                                ?? $schedule->exam->title
+                                ?? 'Ujian';
+
                             $className = $schedule->classRoom->name ?? '-';
+
+                            $startTime = $getScheduleDateTime(
+                                $schedule,
+                                'start_time'
+                            );
+
+                            $endTime = $getScheduleDateTime(
+                                $schedule,
+                                'end_time'
+                            );
                         @endphp
 
                         <tr
@@ -171,6 +322,7 @@
                             data-search="{{ strtolower($examName . ' ' . $className) }}"
                             data-status="{{ $status }}"
                         >
+
                             <td class="number-cell">
                                 {{ $index + 1 }}
                             </td>
@@ -180,11 +332,10 @@
                                     <div class="exam-icon">
                                         <i class="fas fa-file-alt"></i>
                                     </div>
+
                                     <div>
                                         <strong>{{ $examName }}</strong>
-                                        <small>
-                                            Jadwal #{{ $schedule->id }}
-                                        </small>
+                                        <small>Jadwal #{{ $schedule->id }}</small>
                                     </div>
                                 </div>
                             </td>
@@ -198,22 +349,27 @@
                             <td>
                                 <div class="date-info">
                                     <i class="far fa-calendar"></i>
-                                    {{ \Carbon\Carbon::parse($schedule->start_time)->translatedFormat('d F Y') }}
+
+                                    {{ $schedule->exam_date
+                                        ? Carbon::parse($schedule->exam_date)->locale('id')->translatedFormat('d F Y')
+                                        : '-' }}
                                 </div>
                             </td>
 
                             <td>
                                 <div class="time-info">
                                     <i class="far fa-clock"></i>
-                                    {{ \Carbon\Carbon::parse($schedule->start_time)->format('H:i') }}
+
+                                    {{ $startTime ? $startTime->format('H:i') : '-' }}
                                     –
-                                    {{ \Carbon\Carbon::parse($schedule->end_time)->format('H:i') }}
+                                    {{ $endTime ? $endTime->format('H:i') : '-' }}
                                 </div>
                             </td>
 
                             <td>
                                 <span class="status-badge status-{{ $status }}">
                                     <span class="status-dot"></span>
+
                                     {{ $statusLabels[$status] ?? ucfirst($status) }}
                                 </span>
                             </td>
@@ -227,22 +383,32 @@
                                     Kelola Absensi
                                 </a>
                             </td>
+
                         </tr>
 
                     @empty
 
-                        <tr>
+                        <tr id="emptyScheduleRow">
                             <td colspan="7">
+
                                 <div class="empty-state">
                                     <div class="empty-icon">
                                         <i class="fas fa-calendar-times"></i>
                                     </div>
-                                    <h3>Belum Ada Jadwal Ujian</h3>
+
+                                    <h3>
+                                        {{ $selectedDate
+                                            ? 'Tidak Ada Jadwal pada Tanggal Ini'
+                                            : 'Belum Ada Jadwal Ujian' }}
+                                    </h3>
+
                                     <p>
-                                        Jadwal ujian akan ditampilkan di halaman ini
-                                        setelah tersedia.
+                                        {{ $selectedDate
+                                            ? 'Tidak ditemukan jadwal ujian pada tanggal yang dipilih. Silakan pilih tanggal lainnya.'
+                                            : 'Jadwal ujian akan ditampilkan di halaman ini setelah tersedia.' }}
                                     </p>
                                 </div>
+
                             </td>
                         </tr>
 
@@ -250,17 +416,21 @@
 
                     <tr id="noSearchResult" style="display: none;">
                         <td colspan="7">
+
                             <div class="empty-state">
                                 <div class="empty-icon">
                                     <i class="fas fa-search"></i>
                                 </div>
+
                                 <h3>Jadwal Tidak Ditemukan</h3>
                                 <p>Coba gunakan kata kunci atau status lainnya.</p>
                             </div>
+
                         </td>
                     </tr>
 
                 </tbody>
+
             </table>
         </div>
 
@@ -302,7 +472,7 @@
     margin: 0;
     font-size: 27px;
     font-weight: 800;
-    letter-spacing: -0.7px;
+    letter-spacing: -.7px;
     color: #172033;
 }
 
@@ -355,25 +525,10 @@
     flex-shrink: 0;
 }
 
-.stat-icon.blue {
-    background: #eff6ff;
-    color: #2563eb;
-}
-
-.stat-icon.green {
-    background: #ecfdf5;
-    color: #059669;
-}
-
-.stat-icon.orange {
-    background: #fff7ed;
-    color: #ea580c;
-}
-
-.stat-icon.purple {
-    background: #f5f3ff;
-    color: #7c3aed;
-}
+.stat-icon.blue { background: #eff6ff; color: #2563eb; }
+.stat-icon.green { background: #ecfdf5; color: #059669; }
+.stat-icon.orange { background: #fff7ed; color: #ea580c; }
+.stat-icon.purple { background: #f5f3ff; color: #7c3aed; }
 
 .stat-card span {
     color: #718096;
@@ -440,15 +595,96 @@
 .attendance-filter {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    align-items: flex-end;
+    gap: 16px;
     padding: 17px 23px;
+    flex-wrap: wrap;
+}
+
+.filter-left,
+.filter-right {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.date-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.date-filter label {
+    color: #64748b;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.date-filter label i {
+    margin-right: 5px;
+}
+
+.date-filter input {
+    height: 40px;
+    min-width: 165px;
+    border: 1px solid #e8ecf2;
+    border-radius: 9px;
+    padding: 0 11px;
+    color: #475569;
+    font-size: 12px;
+    outline: none;
+}
+
+.date-filter input:focus,
+.search-box:focus-within,
+.attendance-filter select:focus {
+    border-color: #818cf8;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, .08);
+}
+
+.filter-button,
+.reset-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 40px;
+    padding: 0 13px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: .2s ease;
+}
+
+.filter-button {
+    border: 0;
+    background: #4f46e5;
+    color: #fff;
+}
+
+.filter-button:hover {
+    background: #4338ca;
+}
+
+.reset-button {
+    border: 1px solid #e8ecf2;
+    background: #fff;
+    color: #64748b;
+}
+
+.reset-button:hover {
+    background: #f8fafc;
+    color: #334155;
 }
 
 .search-box {
     display: flex;
     align-items: center;
     gap: 10px;
-    width: 340px;
+    width: 270px;
     max-width: 100%;
     border: 1px solid #e8ecf2;
     background: #fff;
@@ -472,7 +708,8 @@
 }
 
 .attendance-filter select {
-    min-width: 175px;
+    height: 40px;
+    min-width: 160px;
     border: 1px solid #e8ecf2;
     border-radius: 9px;
     padding: 0 12px;
@@ -480,6 +717,26 @@
     color: #475569;
     font-size: 12px;
     outline: none;
+}
+
+.active-date-info {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 23px 15px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #eff6ff;
+    color: #475569;
+    font-size: 11px;
+}
+
+.active-date-info i {
+    color: #2563eb;
+}
+
+.active-date-info strong {
+    color: #1d4ed8;
 }
 
 .table-wrapper {
@@ -600,25 +857,10 @@
     background: currentColor;
 }
 
-.status-ongoing {
-    background: #ecfdf5;
-    color: #059669;
-}
-
-.status-published {
-    background: #eff6ff;
-    color: #2563eb;
-}
-
-.status-completed {
-    background: #f1f5f9;
-    color: #64748b;
-}
-
-.status-cancelled {
-    background: #fef2f2;
-    color: #dc2626;
-}
+.status-ongoing { background: #ecfdf5; color: #059669; }
+.status-published { background: #eff6ff; color: #2563eb; }
+.status-completed { background: #f1f5f9; color: #64748b; }
+.status-cancelled { background: #fef2f2; color: #dc2626; }
 
 .action-button {
     display: inline-flex;
@@ -685,6 +927,15 @@
 @media (max-width: 1100px) {
     .attendance-stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .attendance-filter {
+        align-items: stretch;
+    }
+
+    .filter-left,
+    .filter-right {
+        width: 100%;
     }
 }
 
@@ -756,14 +1007,41 @@
         padding: 13px;
     }
 
+    .filter-left,
+    .filter-right {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        width: 100%;
+        gap: 9px;
+    }
+
+    .date-filter {
+        grid-column: 1 / -1;
+    }
+
+    .date-filter input,
     .search-box,
     .attendance-filter select {
         width: 100%;
-        min-height: 40px;
+        min-width: 0;
+    }
+
+    .search-box {
+        grid-column: 1 / -1;
+    }
+
+    .filter-button,
+    .reset-button {
+        width: 100%;
     }
 
     .attendance-table {
         min-width: 850px;
+    }
+
+    .active-date-info {
+        margin: 0 13px 13px;
+        flex-wrap: wrap;
     }
 }
 </style>
@@ -774,6 +1052,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const statusFilter = document.getElementById('statusFilter');
     const rows = document.querySelectorAll('.schedule-row');
     const noResult = document.getElementById('noSearchResult');
+
+    if (!searchInput || !statusFilter) {
+        return;
+    }
 
     function filterSchedules() {
         const keyword = searchInput.value.toLowerCase().trim();
@@ -786,6 +1068,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const status = row.dataset.status || '';
 
             const matchSearch = searchText.includes(keyword);
+
             const matchStatus = selectedStatus === ''
                 || status === selectedStatus;
 

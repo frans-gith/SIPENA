@@ -7,46 +7,56 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <link rel="icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
-<link rel="shortcut icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
-<link rel="apple-touch-icon" href="{{ asset('images/sipena-icon.png') }}">
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/sipena-icon.png') }}?v=2">
+    <link rel="apple-touch-icon" href="{{ asset('images/sipena-icon.png') }}">
+
     <title>@yield('title', 'Pengawas') - SIPENA</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 
     <style>
         :root {
-            --primary: #087f70;
-            --primary-dark: #06685d;
-            --primary-light: #e8f5f2;
-            --sidebar: #102c32;
-            --sidebar-muted: #a5b9bb;
-            --text: #172b32;
-            --muted: #718187;
-            --border: #e8edef;
-            --background: #f5f8f8;
+            --primary: #2563eb;
+            --primary-dark: #1d4ed8;
+            --primary-soft: #eff6ff;
+            --sidebar-bg: #14213d;
+            --sidebar-bg-2: #192b4b;
+            --sidebar-text: #c4cee0;
+            --sidebar-muted: #8998b4;
+            --text: #172033;
+            --muted: #718096;
+            --border: #e8edf4;
+            --page-bg: #f5f7fb;
             --white: #ffffff;
-            --danger: #dc5555;
-            --sidebar-width: 260px;
+            --success: #059669;
+            --danger: #dc2626;
+            --sidebar-width: 264px;
+            --topbar-height: 76px;
+            --shadow: 0 8px 24px rgba(15, 23, 42, .045);
         }
 
         * {
-            margin: 0;
-            padding: 0;
             box-sizing: border-box;
         }
 
-        body {
-            font-family: 'DM Sans', sans-serif;
-            background: var(--background);
-            color: var(--text);
-            min-height: 100vh;
+        html {
+            min-height: 100%;
+            scroll-behavior: smooth;
         }
 
-        button, input {
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: var(--page-bg);
+            color: var(--text);
+            font-family: 'DM Sans', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        button, input, select, textarea {
             font: inherit;
         }
 
@@ -58,133 +68,179 @@
             min-height: 100vh;
         }
 
-        /* SIDEBAR */
+        /* =========================================
+           SIDEBAR
+        ========================================= */
 
         .sidebar {
             position: fixed;
             inset: 0 auto 0 0;
-            width: var(--sidebar-width);
-            background: var(--sidebar);
-            color: white;
+            z-index: 1000;
             display: flex;
             flex-direction: column;
-            z-index: 1000;
-            transition: transform .3s ease;
+            width: var(--sidebar-width);
+            color: #fff;
+            background: linear-gradient(180deg, var(--sidebar-bg), #101b32);
+            transition: transform .25s ease;
         }
 
         .brand {
             display: flex;
             align-items: center;
             gap: 12px;
-            padding: 25px 23px;
+            min-height: 88px;
+            padding: 19px 22px;
             border-bottom: 1px solid rgba(255,255,255,.08);
         }
 
         .brand-icon {
+            display: grid;
+            place-items: center;
+            flex: 0 0 43px;
             width: 43px;
             height: 43px;
             border-radius: 13px;
-            background: var(--primary);
-            display: grid;
-            place-items: center;
-            font-size: 19px;
-            color: white;
-            flex-shrink: 0;
+            color: #fff;
+            background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+            box-shadow: 0 7px 18px rgba(37,99,235,.25);
+            font-size: 18px;
         }
 
         .brand-name {
+            color: #fff;
             font-size: 19px;
             font-weight: 800;
-            letter-spacing: 1px;
+            letter-spacing: 1.1px;
+            line-height: 1.2;
         }
 
         .brand-subtitle {
-            font-size: 10px;
-            color: var(--sidebar-muted);
-            margin-top: 3px;
-            letter-spacing: 1.2px;
+            margin-top: 4px;
+            color: #aab8d0;
+            font-size: 9px;
+            font-weight: 600;
+            letter-spacing: 1.15px;
         }
 
         .sidebar-content {
             flex: 1;
-            padding: 25px 15px;
+            padding: 22px 14px;
             overflow-y: auto;
         }
 
         .menu-label {
-            padding: 0 12px;
-            margin: 15px 0 10px;
-            color: #789195;
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 1.5px;
+            margin: 13px 11px 10px;
+            color: var(--sidebar-muted);
+            font-size: 9px;
+            font-weight: 800;
+            letter-spacing: 1.35px;
             text-transform: uppercase;
         }
 
         .nav-menu {
             display: flex;
             flex-direction: column;
-            gap: 7px;
+            gap: 5px;
         }
 
         .nav-link {
             display: flex;
             align-items: center;
-            gap: 13px;
+            gap: 12px;
             width: 100%;
-            min-height: 43px;
-            padding: 11px 14px;
-            color: var(--sidebar-muted);
-            border-radius: 9px;
-            font-size: 13px;
+            min-height: 44px;
+            padding: 11px 13px;
+            border: 1px solid transparent;
+            border-radius: 10px;
+            color: var(--sidebar-text);
+            font-size: 12px;
             font-weight: 600;
-            transition: background .2s ease, color .2s ease, transform .2s ease;
+            transition: background .18s ease, color .18s ease, border-color .18s ease;
         }
 
         .nav-link i {
             width: 19px;
-            flex-shrink: 0;
+            flex: 0 0 19px;
+            color: #9eacc4;
             text-align: center;
-            font-size: 15px;
+            font-size: 14px;
         }
 
         .nav-link:hover {
-            background: rgba(255,255,255,.07);
-            color: white;
+            color: #fff;
+            background: rgba(255,255,255,.075);
+        }
+
+        .nav-link:hover i {
+            color: #fff;
         }
 
         .nav-link.active {
-            color: white;
-            background: var(--primary);
-            box-shadow: 0 5px 15px rgba(0,0,0,.12);
+            color: #fff;
+            border-color: rgba(147,197,253,.15);
+            background: linear-gradient(100deg, rgba(37,99,235,.95), rgba(29,78,216,.82));
+            box-shadow: 0 6px 16px rgba(0,0,0,.15);
         }
 
-        .nav-link.active:hover {
-            background: var(--primary-dark);
+        .nav-link.active i {
+            color: #fff;
+        }
+
+        .sidebar-hint {
+            display: flex;
+            gap: 10px;
+            margin: 22px 4px 4px;
+            padding: 13px 12px;
+            border: 1px solid rgba(255,255,255,.08);
+            border-radius: 11px;
+            background: rgba(255,255,255,.045);
+        }
+
+        .sidebar-hint i {
+            margin-top: 2px;
+            color: #93c5fd;
+            font-size: 13px;
+        }
+
+        .sidebar-hint strong {
+            display: block;
+            margin-bottom: 4px;
+            color: #e8eef9;
+            font-size: 10px;
+        }
+
+        .sidebar-hint span {
+            display: block;
+            color: #9eacc4;
+            font-size: 9px;
+            line-height: 1.55;
         }
 
         .sidebar-footer {
-            padding: 17px 19px;
+            padding: 15px 17px 17px;
             border-top: 1px solid rgba(255,255,255,.08);
+            background: rgba(0,0,0,.08);
         }
 
         .sidebar-user {
             display: flex;
             align-items: center;
-            gap: 11px;
+            gap: 10px;
+            min-width: 0;
         }
 
         .user-avatar {
-            width: 39px;
-            height: 39px;
-            border-radius: 50%;
-            background: #d5eee8;
-            color: var(--primary-dark);
             display: grid;
             place-items: center;
-            font-size: 15px;
+            flex: 0 0 38px;
+            width: 38px;
+            height: 38px;
+            border: 1px solid rgba(255,255,255,.15);
+            border-radius: 12px;
+            color: #dbeafe;
+            background: rgba(59,130,246,.22);
+            font-size: 14px;
             font-weight: 800;
-            flex-shrink: 0;
         }
 
         .user-info {
@@ -194,75 +250,108 @@
 
         .user-info strong {
             display: block;
-            color: white;
-            font-size: 12px;
             overflow: hidden;
-            white-space: nowrap;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 700;
             text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
         .user-info span {
             display: block;
             margin-top: 3px;
-            color: var(--sidebar-muted);
-            font-size: 10px;
+            color: #aab8d0;
+            font-size: 9px;
         }
 
-        /* MAIN */
+        .logout-button {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            min-height: 38px;
+            margin-top: 13px;
+            padding: 9px 12px;
+            border: 1px solid rgba(248,113,113,.18);
+            border-radius: 9px;
+            color: #fecaca;
+            background: rgba(220,38,38,.09);
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 700;
+            transition: .2s ease;
+        }
+
+        .logout-button:hover {
+            color: #fff;
+            border-color: rgba(248,113,113,.35);
+            background: rgba(220,38,38,.2);
+        }
+
+        /* =========================================
+           MAIN AREA
+        ========================================= */
 
         .main-wrapper {
-            margin-left: var(--sidebar-width);
-            min-height: 100vh;
             display: flex;
             flex-direction: column;
+            min-height: 100vh;
+            margin-left: var(--sidebar-width);
         }
 
         .topbar {
-            height: 75px;
-            background: white;
-            border-bottom: 1px solid var(--border);
-            padding: 0 32px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
             position: sticky;
             top: 0;
             z-index: 500;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            min-height: var(--topbar-height);
+            padding: 0 32px;
+            border-bottom: 1px solid var(--border);
+            background: rgba(255,255,255,.96);
+            backdrop-filter: blur(12px);
         }
 
         .topbar-left {
             display: flex;
             align-items: center;
-            gap: 15px;
+            gap: 14px;
+            min-width: 0;
         }
 
         .page-heading {
-            font-size: 17px;
-            font-weight: 800;
             color: var(--text);
+            font-size: 16px;
+            font-weight: 800;
+            line-height: 1.3;
         }
 
         .page-breadcrumb {
-            font-size: 11px;
-            color: var(--muted);
-            margin-top: 3px;
+            margin-top: 4px;
+            color: #94a3b8;
+            font-size: 10px;
+            font-weight: 500;
         }
 
         .topbar-right {
             display: flex;
             align-items: center;
-            gap: 16px;
+            gap: 15px;
         }
 
         .role-label {
-            display: flex;
+            display: inline-flex;
             align-items: center;
             gap: 7px;
-            padding: 8px 12px;
+            padding: 7px 11px;
+            border: 1px solid #dbeafe;
             border-radius: 30px;
-            background: var(--primary-light);
-            color: var(--primary-dark);
-            font-size: 11px;
+            color: #1d4ed8;
+            background: #eff6ff;
+            font-size: 10px;
             font-weight: 700;
         }
 
@@ -274,79 +363,109 @@
             display: flex;
             align-items: center;
             gap: 9px;
-            font-size: 12px;
+            color: #334155;
+            font-size: 11px;
             font-weight: 700;
         }
 
         .topbar-avatar {
-            width: 34px;
-            height: 34px;
-            border-radius: 50%;
             display: grid;
             place-items: center;
-            background: #e8f5f2;
-            color: var(--primary-dark);
+            width: 35px;
+            height: 35px;
+            border: 1px solid #dbeafe;
+            border-radius: 11px;
+            color: #1d4ed8;
+            background: #eff6ff;
         }
 
         .content {
+            flex: 1;
             width: 100%;
             max-width: 1600px;
-            padding: 30px 32px;
             margin: 0 auto;
-            flex: 1;
+            padding: 28px 32px 34px;
         }
 
         .footer {
-            padding: 18px 32px;
-            border-top: 1px solid var(--border);
-            background: white;
-            color: var(--muted);
-            font-size: 11px;
             display: flex;
             justify-content: space-between;
             gap: 12px;
+            padding: 16px 32px;
+            border-top: 1px solid var(--border);
+            color: #94a3b8;
+            background: #fff;
+            font-size: 10px;
         }
 
-        /* LOGOUT */
+        /* =========================================
+           FLASH MESSAGES
+        ========================================= */
 
-        .logout-button {
-            border: none;
-            background: transparent;
-            color: #ffaaaa;
-            cursor: pointer;
+        .flash-message {
             display: flex;
-            align-items: center;
-            gap: 9px;
-            padding: 11px 12px;
-            width: 100%;
-            border-radius: 8px;
+            align-items: flex-start;
+            gap: 10px;
+            margin-bottom: 18px;
+            padding: 13px 15px;
+            border: 1px solid transparent;
+            border-radius: 10px;
             font-size: 12px;
             font-weight: 600;
-            margin-top: 15px;
-            transition: .2s;
+            line-height: 1.55;
         }
 
-        .logout-button:hover {
-            background: rgba(220,85,85,.13);
-            color: white;
+        .flash-message i {
+            margin-top: 2px;
         }
 
-        /* MOBILE */
+        .flash-success {
+            color: #047857;
+            border-color: #a7f3d0;
+            background: #ecfdf5;
+        }
+
+        .flash-error {
+            color: #b91c1c;
+            border-color: #fecaca;
+            background: #fef2f2;
+        }
+
+        /* =========================================
+           MOBILE NAVIGATION
+        ========================================= */
 
         .menu-toggle {
             display: none;
-            border: none;
-            background: var(--primary-light);
-            color: var(--primary-dark);
+            place-items: center;
             width: 38px;
             height: 38px;
-            border-radius: 9px;
+            border: 1px solid #dbeafe;
+            border-radius: 10px;
+            color: #1d4ed8;
+            background: #eff6ff;
             cursor: pointer;
-            font-size: 16px;
+            font-size: 15px;
         }
 
         .sidebar-overlay {
             display: none;
+        }
+
+        @media (max-width: 1050px) {
+            :root {
+                --sidebar-width: 245px;
+            }
+
+            .topbar {
+                padding-right: 22px;
+                padding-left: 22px;
+            }
+
+            .content {
+                padding-right: 22px;
+                padding-left: 22px;
+            }
         }
 
         @media (max-width: 900px) {
@@ -359,11 +478,12 @@
             }
 
             .sidebar-overlay.show {
-                display: block;
                 position: fixed;
                 inset: 0;
-                background: rgba(10,25,30,.45);
                 z-index: 900;
+                display: block;
+                background: rgba(15,23,42,.52);
+                backdrop-filter: blur(2px);
             }
 
             .main-wrapper {
@@ -372,48 +492,53 @@
 
             .menu-toggle {
                 display: grid;
-                place-items: center;
-            }
-
-            .topbar {
-                padding: 0 20px;
-            }
-
-            .content {
-                padding: 24px 20px;
             }
         }
 
         @media (max-width: 600px) {
+            :root {
+                --topbar-height: 66px;
+            }
+
             .topbar {
-                height: 65px;
-                padding: 0 15px;
+                padding: 0 14px;
             }
 
             .page-heading {
-                font-size: 14px;
+                font-size: 13px;
             }
 
             .page-breadcrumb {
-                font-size: 10px;
+                max-width: 210px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
 
-            .topbar-user > span {
-                display: none;
-            }
-
+            .topbar-user > span,
             .role-label {
                 display: none;
             }
 
             .content {
-                padding: 20px 14px;
+                padding: 19px 14px 25px;
             }
 
             .footer {
-                padding: 15px;
                 flex-direction: column;
+                align-items: center;
+                padding: 14px;
                 text-align: center;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                scroll-behavior: auto !important;
+                transition-duration: .01ms !important;
+                animation-duration: .01ms !important;
             }
         }
     </style>
@@ -431,7 +556,8 @@
 
 <div class="app-shell">
 
-    <aside class="sidebar" id="sidebar">
+    {{-- SIDEBAR --}}
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi Pengawas">
 
         <div class="brand">
             <div class="brand-icon">
@@ -440,7 +566,7 @@
 
             <div>
                 <div class="brand-name">SIPENA</div>
-                <div class="brand-subtitle">SISTEM PENGAWASAN</div>
+                <div class="brand-subtitle">SISTEM PENGAWASAN UJIAN</div>
             </div>
         </div>
 
@@ -450,28 +576,28 @@
 
             <nav class="nav-menu">
 
-                {{-- Dashboard --}}
+                {{-- DASHBOARD --}}
                 <a href="{{ route('pengawas.dashboard') }}"
                    class="nav-link {{ request()->routeIs('pengawas.dashboard') ? 'active' : '' }}">
                     <i class="fa-solid fa-house"></i>
                     <span>Dashboard</span>
                 </a>
 
-                {{-- Ruang Ujian --}}
+                {{-- RUANG UJIAN --}}
                 <a href="{{ route('pengawas.rooms.index') }}"
                    class="nav-link {{ request()->routeIs('pengawas.rooms.*') ? 'active' : '' }}">
-                    <i class="fa-solid fa-desktop"></i>
+                    <i class="fa-solid fa-door-open"></i>
                     <span>Ruang Ujian</span>
                 </a>
 
-                {{-- Absensi --}}
+                {{-- ABSENSI --}}
                 <a href="{{ route('pengawas.attendance.index') }}"
                    class="nav-link {{ request()->routeIs('pengawas.attendance.*') ? 'active' : '' }}">
                     <i class="fa-solid fa-clipboard-check"></i>
-                    <span>Absensi</span>
+                    <span>Absensi Peserta</span>
                 </a>
 
-                {{-- Monitoring Ujian --}}
+                {{-- MONITORING --}}
                 <a href="{{ route('pengawas.monitoring.index') }}"
                    class="nav-link {{ request()->routeIs('pengawas.monitoring.*') ? 'active' : '' }}">
                     <i class="fa-solid fa-chart-line"></i>
@@ -480,34 +606,50 @@
 
             </nav>
 
-            <div class="menu-label">Pengawasan</div>
+            <div class="menu-label">Catatan Pengawasan</div>
 
             <nav class="nav-menu">
 
-                {{-- Aktivitas Pengawasan --}}
+                {{-- RIWAYAT AKTIVITAS --}}
                 <a href="{{ route('pengawas.history.index') }}"
                    class="nav-link {{ request()->routeIs('pengawas.history.*') ? 'active' : '' }}">
-                    <i class="fa-solid fa-clipboard-list"></i>
+                    <i class="fa-solid fa-clock-rotate-left"></i>
                     <span>Aktivitas Pengawasan</span>
                 </a>
 
-              
-
             </nav>
+
+            <div class="sidebar-hint">
+                <i class="fa-solid fa-circle-info"></i>
+
+                <div>
+                    <strong>Butuh bantuan?</strong>
+                    <span>
+                        Pilih menu sesuai tugas. Periksa ruang dan peserta
+                        sebelum memantau ujian.
+                    </span>
+                </div>
+            </div>
 
         </div>
 
+        {{-- USER SIDEBAR --}}
         <div class="sidebar-footer">
 
             <div class="sidebar-user">
-                <div class="user-avatar">{{ $initial }}</div>
+
+                <div class="user-avatar">
+                    {{ $initial }}
+                </div>
 
                 <div class="user-info">
                     <strong>{{ $userName }}</strong>
                     <span>Petugas Pengawas</span>
                 </div>
+
             </div>
 
+            {{-- LOGOUT --}}
             <form action="{{ route('logout') }}" method="POST">
                 @csrf
 
@@ -523,25 +665,39 @@
 
     <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
+    {{-- MAIN CONTENT --}}
     <main class="main-wrapper">
 
+        {{-- TOPBAR --}}
         <header class="topbar">
 
             <div class="topbar-left">
 
-                <button type="button" class="menu-toggle" id="menuToggle"
-                        aria-label="Buka menu">
+                <button type="button"
+                        class="menu-toggle"
+                        id="menuToggle"
+                        aria-label="Buka menu"
+                        aria-controls="sidebar"
+                        aria-expanded="false">
+
                     <i class="fa-solid fa-bars"></i>
+
                 </button>
 
                 <div>
+
                     <div class="page-heading">
                         @yield('page-title', 'Dashboard Pengawas')
                     </div>
 
                     <div class="page-breadcrumb">
-                        SIPENA / Pengawas / @yield('breadcrumb', 'Dashboard')
+                        SIPENA
+                        <span aria-hidden="true">/</span>
+                        Pengawas
+                        <span aria-hidden="true">/</span>
+                        @yield('breadcrumb', 'Dashboard')
                     </div>
+
                 </div>
 
             </div>
@@ -549,34 +705,40 @@
             <div class="topbar-right">
 
                 <div class="role-label">
-                    <i class="fa-solid fa-circle-check"></i>
-                    Pengawas
+                    <i class="fa-solid fa-shield-halved"></i>
+                    Panel Pengawas
                 </div>
 
                 <div class="topbar-user">
+
                     <div class="topbar-avatar">
                         <i class="fa-solid fa-user"></i>
                     </div>
+
                     <span>{{ $userName }}</span>
+
                 </div>
 
             </div>
 
         </header>
 
+        {{-- PAGE CONTENT --}}
         <section class="content">
 
+            {{-- NOTIFIKASI SUKSES --}}
             @if(session('success'))
-                <div style="padding:13px 16px; margin-bottom:20px; border-radius:9px; background:#e8f7ee; color:#187344; font-size:13px;">
+                <div class="flash-message flash-success" role="status">
                     <i class="fa-solid fa-circle-check"></i>
-                    {{ session('success') }}
+                    <span>{{ session('success') }}</span>
                 </div>
             @endif
 
+            {{-- NOTIFIKASI ERROR --}}
             @if(session('error'))
-                <div style="padding:13px 16px; margin-bottom:20px; border-radius:9px; background:#fff0f0; color:#bd3535; font-size:13px;">
+                <div class="flash-message flash-error" role="alert">
                     <i class="fa-solid fa-circle-exclamation"></i>
-                    {{ session('error') }}
+                    <span>{{ session('error') }}</span>
                 </div>
             @endif
 
@@ -584,47 +746,94 @@
 
         </section>
 
+        {{-- FOOTER --}}
         <footer class="footer">
-            <span>© {{ date('Y') }} SIPENA - Sistem Penilaian Sekolah</span>
-            <span>Panel Pengawas</span>
+
+            <span>
+                © {{ date('Y') }} SIPENA - Sistem Penilaian Sekolah
+            </span>
+
+            <span>
+                Panel Pengawas
+            </span>
+
         </footer>
 
     </main>
 
 </div>
 
+{{-- MOBILE SIDEBAR SCRIPT --}}
 <script>
-    const sidebar = document.getElementById('sidebar');
-    const overlay = document.getElementById('sidebarOverlay');
-    const toggle = document.getElementById('menuToggle');
+    (function () {
 
-    function openSidebar() {
-        sidebar.classList.add('open');
-        overlay.classList.add('show');
-    }
+        const sidebar = document.getElementById('sidebar');
+        const overlay = document.getElementById('sidebarOverlay');
+        const toggle = document.getElementById('menuToggle');
 
-    function closeSidebar() {
-        sidebar.classList.remove('open');
-        overlay.classList.remove('show');
-    }
+        if (!sidebar || !overlay || !toggle) return;
 
-    toggle?.addEventListener('click', function () {
-        if (sidebar.classList.contains('open')) {
-            closeSidebar();
-        } else {
-            openSidebar();
+        function openSidebar() {
+
+            sidebar.classList.add('open');
+            overlay.classList.add('show');
+
+            toggle.setAttribute('aria-expanded', 'true');
+
+            document.body.style.overflow = 'hidden';
         }
-    });
 
-    overlay?.addEventListener('click', closeSidebar);
+        function closeSidebar() {
 
-    document.querySelectorAll('.sidebar .nav-link').forEach(function (link) {
-        link.addEventListener('click', function () {
-            if (window.innerWidth <= 900) {
+            sidebar.classList.remove('open');
+            overlay.classList.remove('show');
+
+            toggle.setAttribute('aria-expanded', 'false');
+
+            document.body.style.overflow = '';
+        }
+
+        toggle.addEventListener('click', function () {
+
+            if (sidebar.classList.contains('open')) {
+                closeSidebar();
+            } else {
+                openSidebar();
+            }
+
+        });
+
+        overlay.addEventListener('click', closeSidebar);
+
+        document.addEventListener('keydown', function (event) {
+
+            if (event.key === 'Escape') {
                 closeSidebar();
             }
+
         });
-    });
+
+        sidebar.querySelectorAll('.nav-link').forEach(function (link) {
+
+            link.addEventListener('click', function () {
+
+                if (window.innerWidth <= 900) {
+                    closeSidebar();
+                }
+
+            });
+
+        });
+
+        window.addEventListener('resize', function () {
+
+            if (window.innerWidth > 900) {
+                closeSidebar();
+            }
+
+        });
+
+    })();
 </script>
 
 @stack('scripts')
