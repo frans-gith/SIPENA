@@ -23,12 +23,7 @@ class ResultController extends Controller
     }
 
     /**
-     * Filter kelas dengan mengabaikan spasi dan perbedaan huruf besar/kecil.
-     *
-     * Contoh:
-     * XA = X A
-     * XIA = XI A
-     * XIIA = XII A
+     * Filter kelas dengan mengabaikan spasi dan huruf besar/kecil.
      */
     private function applyClassFilter($query, $column, $className)
     {
@@ -55,22 +50,10 @@ class ResultController extends Controller
                 ->with('error', 'Data guru tidak ditemukan.');
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | DAFTAR PAKET UJIAN MILIK GURU
-        |--------------------------------------------------------------------------
-        */
-
         $exams = DB::table('exams')
             ->where('teacher_id', $teacher->id)
             ->orderBy('title')
             ->get();
-
-        /*
-        |--------------------------------------------------------------------------
-        | QUERY HASIL UJIAN
-        |--------------------------------------------------------------------------
-        */
 
         $query = DB::table('exam_results as er')
             ->join('exams as e', 'e.id', '=', 'er.exam_id')
@@ -90,41 +73,20 @@ class ResultController extends Controller
             );
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | RINGKASAN NILAI
-        |--------------------------------------------------------------------------
-        */
-
         $summary = (clone $query)
             ->selectRaw("
                 COUNT(er.id) as total_results,
                 COALESCE(AVG(er.final_score), 0) as average_score,
                 COALESCE(MAX(er.final_score), 0) as highest_score,
                 COALESCE(MIN(er.final_score), 0) as lowest_score,
-
                 SUM(CASE WHEN er.grade_status = 'passed' THEN 1 ELSE 0 END) as passed_count,
                 SUM(CASE WHEN er.grade_status = 'failed' THEN 1 ELSE 0 END) as failed_count,
                 SUM(CASE WHEN er.grade_status = 'pending' THEN 1 ELSE 0 END) as pending_count,
-
                 SUM(CASE WHEN er.final_score >= 80 THEN 1 ELSE 0 END) as high_count,
-
-                SUM(
-                    CASE
-                        WHEN er.final_score >= 60 AND er.final_score < 80
-                        THEN 1 ELSE 0
-                    END
-                ) as medium_count,
-
+                SUM(CASE WHEN er.final_score >= 60 AND er.final_score < 80 THEN 1 ELSE 0 END) as medium_count,
                 SUM(CASE WHEN er.final_score < 60 THEN 1 ELSE 0 END) as low_count
             ")
             ->first();
-
-        /*
-        |--------------------------------------------------------------------------
-        | DAFTAR HASIL UJIAN
-        |--------------------------------------------------------------------------
-        */
 
         $results = (clone $query)
             ->select(
@@ -155,16 +117,6 @@ class ResultController extends Controller
             return $result;
         });
 
-        /*
-        |--------------------------------------------------------------------------
-        | DAFTAR SEMUA KELAS UNTUK FILTER
-        |--------------------------------------------------------------------------
-        |
-        | Mengambil kelas dari tabel master class_rooms.
-        | Tidak bergantung pada apakah kelas sudah memiliki hasil ujian.
-        |
-        */
-
         $classes = DB::table('class_rooms')
             ->whereNotNull('name')
             ->where('name', '<>', '')
@@ -173,11 +125,8 @@ class ResultController extends Controller
             ->pluck('name');
 
         /*
-        |--------------------------------------------------------------------------
-        | ANALISIS TINGKAT KESULITAN SOAL
-        |--------------------------------------------------------------------------
-        */
-
+         * ANALISIS TINGKAT KESULITAN SOAL
+         */
         $questionAnalysis = collect();
 
         if (
@@ -260,9 +209,7 @@ class ResultController extends Controller
                 );
             } else {
                 $questionQuery->addSelect(
-                    DB::raw(
-                        "CAST(eq.question_id AS CHAR) as question_text"
-                    )
+                    DB::raw("CAST(eq.question_id AS CHAR) as question_text")
                 );
             }
 
@@ -314,12 +261,6 @@ class ResultController extends Controller
             });
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | RINGKASAN ANALISIS SOAL
-        |--------------------------------------------------------------------------
-        */
-
         $easyQuestions = $questionAnalysis
             ->where('difficulty', 'Mudah')
             ->count();
@@ -366,7 +307,6 @@ class ResultController extends Controller
     | DETAIL HASIL UJIAN SISWA
     |--------------------------------------------------------------------------
     */
-
     public function show($id)
     {
         $teacher = $this->getTeacher();
@@ -410,7 +350,11 @@ class ResultController extends Controller
         }
 
         /*
-         * Ambil semua soal sesuai urutan dalam paket ujian.
+         * Ambil soal sesuai urutan paket ujian.
+         *
+         * Kolom database questions:
+         * type  -> question_type (alias)
+         * score -> points (alias)
          */
         $questions = DB::table('exam_questions as eq')
             ->join('questions as q', 'q.id', '=', 'eq.question_id')
@@ -421,18 +365,17 @@ class ResultController extends Controller
                 'eq.order_number',
                 'eq.score as question_score',
                 'q.question_text',
-                'q.question_type',
+                'q.type as question_type',
                 'q.question_image',
                 'q.question_media_type',
                 'q.explanation',
-                'q.points',
+                'q.score as points',
             ])
             ->orderBy('eq.order_number')
             ->get();
 
         /*
-         * Ambil seluruh jawaban siswa untuk sesi ujian ini.
-         * PGK dapat memiliki lebih dari satu baris untuk satu soal.
+         * Ambil seluruh jawaban siswa.
          */
         $answers = DB::table('student_answers')
             ->where('exam_session_id', $result->exam_session_id)
@@ -440,106 +383,165 @@ class ResultController extends Controller
             ->groupBy('question_id');
 
         /*
-         * Ambil pilihan jawaban dan kunci jawaban setiap soal.
+         * Ambil opsi jawaban.
          */
         $questionIds = $questions->pluck('question_id')->all();
 
-        $options = DB::table('question_options')
-            ->whereIn('question_id', $questionIds)
-            ->orderBy('order_number')
-            ->get()
-            ->groupBy('question_id');
+        $options = empty($questionIds)
+            ? collect()
+            : DB::table('question_options')
+                ->whereIn('question_id', $questionIds)
+                ->orderBy('order_number')
+                ->get()
+                ->groupBy('question_id');
 
         /*
-         * Gabungkan soal, opsi, jawaban siswa, dan kunci jawaban.
+         * Gabungkan soal, opsi, jawaban, dan kunci.
          */
-        $questionDetails = $questions->map(function ($question, $index) use ($answers, $options) {
-            $questionAnswers = $answers->get(
-                $question->question_id,
-                collect()
-            );
+        $questionDetails = $questions->map(
+            function ($question, $index) use ($answers, $options) {
+                $questionAnswers = $answers->get(
+                    $question->question_id,
+                    collect()
+                );
 
-            $questionOptions = $options->get(
-                $question->question_id,
-                collect()
-            );
+                $questionOptions = $options->get(
+                    $question->question_id,
+                    collect()
+                );
 
-            $selectedOptionIds = $questionAnswers
-                ->pluck('question_option_id')
-                ->filter()
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->values()
-                ->all();
+                /*
+                 * Ambil ID opsi yang dipilih siswa.
+                 */
+                $selectedOptionIds = $questionAnswers
+                    ->pluck('question_option_id')
+                    ->filter(fn ($id) => $id !== null && $id !== '')
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->all();
 
-            $correctOptionIds = $questionOptions
-                ->where('is_correct', 1)
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->sort()
-                ->values()
-                ->all();
+                /*
+                 * Ambil ID opsi yang merupakan kunci jawaban.
+                 */
+                $correctOptionIds = $questionOptions
+                    ->filter(function ($option) {
+                        return (int) ($option->is_correct ?? 0) === 1;
+                    })
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->all();
 
-            $selectedSorted = collect($selectedOptionIds)
-                ->sort()
-                ->values()
-                ->all();
+                /*
+                 * Periksa jawaban teks.
+                 */
+                $hasTextAnswer = $questionAnswers->contains(
+                    function ($answer) {
+                        return trim(
+                            (string) ($answer->answer_text ?? '')
+                        ) !== '';
+                    }
+                );
 
-            $hasTextAnswer = $questionAnswers->contains(function ($answer) {
-                return !empty($answer->answer_text);
-            });
+                $isAnswered = !empty($selectedOptionIds) || $hasTextAnswer;
 
-            $isAnswered = !empty($selectedOptionIds) || $hasTextAnswer;
+                /*
+                 * PENILAIAN PILIHAN GANDA DAN PGK
+                 *
+                 * Semua pilihan siswa harus sama dengan seluruh kunci.
+                 * Urutan pilihan tidak berpengaruh.
+                 */
+                if (
+                    !empty($selectedOptionIds) &&
+                    !empty($correctOptionIds)
+                ) {
+                    $selectedSet = array_values(array_unique(
+                        array_map('intval', $selectedOptionIds)
+                    ));
 
-            if ($isAnswered && $correctOptionIds) {
-                $isCorrect = $selectedSorted === $correctOptionIds;
-            } elseif ($isAnswered) {
-                $storedCorrect = $questionAnswers
-                    ->pluck('is_correct')
-                    ->filter(fn ($value) => $value !== null)
-                    ->map(fn ($value) => (int) $value);
+                    $correctSet = array_values(array_unique(
+                        array_map('intval', $correctOptionIds)
+                    ));
 
-                $isCorrect = $storedCorrect->isNotEmpty()
-                    ? $storedCorrect->every(fn ($value) => $value === 1)
-                    : null;
-            } else {
-                $isCorrect = false;
+                    sort($selectedSet, SORT_NUMERIC);
+                    sort($correctSet, SORT_NUMERIC);
+
+                    $isCorrect = (
+                        count($selectedSet) === count($correctSet)
+                        && $selectedSet === $correctSet
+                    );
+                } elseif ($isAnswered) {
+                    /*
+                     * Fallback untuk jawaban yang disimpan
+                     * tanpa question_option_id, misalnya jawaban teks.
+                     */
+                    $storedCorrect = $questionAnswers
+                        ->pluck('is_correct')
+                        ->filter(fn ($value) => $value !== null)
+                        ->map(fn ($value) => (int) $value);
+
+                    $isCorrect = $storedCorrect->isNotEmpty()
+                        ? $storedCorrect->every(
+                            fn ($value) => $value === 1
+                        )
+                        : null;
+                } else {
+                    $isCorrect = false;
+                }
+
+                /*
+                 * Total nilai yang diperoleh siswa.
+                 */
+                $earnedScore = (float) $questionAnswers->sum('score');
+
+                /*
+                 * Masukkan data ke objek soal.
+                 */
+                $question->number = $index + 1;
+                $question->options = $questionOptions;
+                $question->answers = $questionAnswers;
+                $question->selected_option_ids = $selectedOptionIds;
+                $question->correct_option_ids = $correctOptionIds;
+                $question->is_answered = $isAnswered;
+                $question->is_correct = $isCorrect;
+                $question->earned_score = $earnedScore;
+
+                $question->student_text_answer = $questionAnswers
+                    ->pluck('answer_text')
+                    ->filter()
+                    ->implode("\n");
+
+                return $question;
             }
+        );
 
-            $earnedScore = (float) $questionAnswers->sum('score');
-
-            $question->number = $index + 1;
-            $question->options = $questionOptions;
-            $question->answers = $questionAnswers;
-            $question->selected_option_ids = $selectedOptionIds;
-            $question->correct_option_ids = $correctOptionIds;
-            $question->is_answered = $isAnswered;
-            $question->is_correct = $isCorrect;
-            $question->earned_score = $earnedScore;
-
-            $question->student_text_answer = $questionAnswers
-                ->pluck('answer_text')
-                ->filter()
-                ->implode("\n");
-
-            return $question;
-        });
-
+        /*
+         * RINGKASAN DETAIL HASIL UJIAN
+         */
         $detailSummary = [
             'total' => $questionDetails->count(),
+
             'answered' => $questionDetails
                 ->where('is_answered', true)
                 ->count(),
+
             'unanswered' => $questionDetails
                 ->where('is_answered', false)
                 ->count(),
+
             'correct' => $questionDetails
                 ->where('is_correct', true)
                 ->count(),
+
             'wrong' => $questionDetails
                 ->where('is_correct', false)
                 ->where('is_answered', true)
                 ->count(),
+
             'earned_score' => $questionDetails->sum('earned_score'),
         ];
 
@@ -555,12 +557,9 @@ class ResultController extends Controller
         ));
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | ALIAS DETAIL HASIL UJIAN
-    |--------------------------------------------------------------------------
-    */
-
+    /**
+     * Alias route detail.
+     */
     public function detail($id)
     {
         return $this->show($id);
@@ -568,10 +567,9 @@ class ResultController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | CETAK LAPORAN HASIL UJIAN PDF
+    | CETAK LAPORAN PDF
     |--------------------------------------------------------------------------
     */
-
     public function pdf(Request $request)
     {
         $teacher = $this->getTeacher();
@@ -649,42 +647,21 @@ class ResultController extends Controller
 
         $summary = (object) [
             'total_results' => $totalResults,
-
             'average_score' => $totalResults > 0
                 ? round($results->avg('final_score'), 2)
                 : 0,
-
             'highest_score' => $totalResults > 0
                 ? $results->max('final_score')
                 : 0,
-
             'lowest_score' => $totalResults > 0
                 ? $results->min('final_score')
                 : 0,
-
-            'passed_count' => $results
-                ->where('grade_status', 'passed')
-                ->count(),
-
-            'failed_count' => $results
-                ->where('grade_status', 'failed')
-                ->count(),
-
-            'pending_count' => $results
-                ->where('grade_status', 'pending')
-                ->count(),
-
-            'high_count' => $results
-                ->where('score_category', 'Tinggi')
-                ->count(),
-
-            'medium_count' => $results
-                ->where('score_category', 'Sedang')
-                ->count(),
-
-            'low_count' => $results
-                ->where('score_category', 'Rendah')
-                ->count(),
+            'passed_count' => $results->where('grade_status', 'passed')->count(),
+            'failed_count' => $results->where('grade_status', 'failed')->count(),
+            'pending_count' => $results->where('grade_status', 'pending')->count(),
+            'high_count' => $results->where('score_category', 'Tinggi')->count(),
+            'medium_count' => $results->where('score_category', 'Sedang')->count(),
+            'low_count' => $results->where('score_category', 'Rendah')->count(),
         ];
 
         $examFilter = 'Semua Ujian';
@@ -717,10 +694,9 @@ class ResultController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | EXPORT LAPORAN HASIL UJIAN EXCEL
+    | EXPORT LAPORAN EXCEL
     |--------------------------------------------------------------------------
     */
-
     public function excel(Request $request)
     {
         $teacher = $this->getTeacher();
@@ -731,33 +707,15 @@ class ResultController extends Controller
                 ->with('error', 'Data guru tidak ditemukan.');
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | QUERY HASIL UJIAN
-        |--------------------------------------------------------------------------
-        */
-
         $query = DB::table('exam_results as er')
             ->join('exams as e', 'e.id', '=', 'er.exam_id')
             ->join('students as s', 's.id', '=', 'er.student_id')
             ->leftJoin('subjects as sub', 'sub.id', '=', 'e.subject_id')
             ->where('e.teacher_id', $teacher->id);
 
-        /*
-        |--------------------------------------------------------------------------
-        | FILTER PAKET UJIAN
-        |--------------------------------------------------------------------------
-        */
-
         if ($request->filled('exam_id')) {
             $query->where('er.exam_id', $request->exam_id);
         }
-
-        /*
-        |--------------------------------------------------------------------------
-        | FILTER KELAS
-        |--------------------------------------------------------------------------
-        */
 
         if ($request->filled('class_name')) {
             $this->applyClassFilter(
@@ -766,12 +724,6 @@ class ResultController extends Controller
                 $request->class_name
             );
         }
-
-        /*
-        |--------------------------------------------------------------------------
-        | AMBIL SEMUA HASIL UJIAN TANPA PAGINATION
-        |--------------------------------------------------------------------------
-        */
 
         $results = $query
             ->select([
@@ -799,14 +751,7 @@ class ResultController extends Controller
             ->orderBy('s.full_name')
             ->get();
 
-        /*
-        |--------------------------------------------------------------------------
-        | KATEGORI NILAI DAN PERINGKAT
-        |--------------------------------------------------------------------------
-        */
-
         $results = $results->values()->map(function ($result, $index) {
-
             $score = (float) ($result->final_score ?? 0);
 
             if ($score >= 80) {
@@ -822,21 +767,9 @@ class ResultController extends Controller
             return $result;
         });
 
-        /*
-        |--------------------------------------------------------------------------
-        | NAMA FILE EXCEL
-        |--------------------------------------------------------------------------
-        */
-
         $filename = 'laporan-hasil-ujian-'
             . now()->format('Ymd-His')
             . '.xlsx';
-
-        /*
-        |--------------------------------------------------------------------------
-        | DOWNLOAD EXCEL
-        |--------------------------------------------------------------------------
-        */
 
         return Excel::download(
             new GuruResultsExport($results),
