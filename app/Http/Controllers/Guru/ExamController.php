@@ -65,6 +65,108 @@ class ExamController extends Controller
     }
 
     /**
+     * Mengambil bobot dasar soal.
+     *
+     * PG  = 2
+     * PGK = 4
+     * Esai/tipe lain = menggunakan score dari bank soal.
+     */
+    private function getQuestionBaseScore($question)
+    {
+        $type = strtolower(trim((string) $question->type));
+
+        if ($type === 'pilihan_ganda') {
+            return 2;
+        }
+
+        if ($type === 'pilihan_ganda_kompleks') {
+            return 4;
+        }
+
+        $score = (float) ($question->score ?? 0);
+
+        return $score > 0 ? $score : 2;
+    }
+
+    /**
+     * Menghitung bobot soal agar total nilai ujian tepat 100.
+     *
+     * Contoh:
+     * 30 PG  x 2 = 60
+     * 10 PGK x 4 = 40
+     * Total bobot dasar = 100
+     *
+     * Jika jumlah soal berbeda, bobot disesuaikan otomatis.
+     *
+     * Pembulatan menggunakan 6 angka desimal.
+     * Soal terakhir menerima sisa pembulatan agar total tepat 100.
+     */
+    private function calculateNormalizedScores($questions)
+    {
+        if ($questions->isEmpty()) {
+            return [];
+        }
+
+        $baseScores = [];
+        $totalBaseScore = 0;
+
+        foreach ($questions as $question) {
+            $baseScore = $this->getQuestionBaseScore($question);
+
+            $baseScores[] = $baseScore;
+            $totalBaseScore += $baseScore;
+        }
+
+        if ($totalBaseScore <= 0) {
+            throw new \RuntimeException(
+                'Total bobot dasar soal tidak valid.'
+            );
+        }
+
+        $normalizedScores = [];
+        $normalizedTotal = 0;
+        $lastIndex = count($baseScores) - 1;
+
+        foreach ($baseScores as $index => $baseScore) {
+            if ($index === $lastIndex) {
+                // Mengambil sisa nilai agar total tepat 100.
+                $normalizedScore = round(
+                    100 - $normalizedTotal,
+                    6
+                );
+            } else {
+                $normalizedScore = round(
+                    ($baseScore / $totalBaseScore) * 100,
+                    6
+                );
+
+                $normalizedTotal += $normalizedScore;
+            }
+
+            $normalizedScores[] = $normalizedScore;
+        }
+
+        return $normalizedScores;
+    }
+
+    /**
+     * Menyimpan soal ke paket ujian dengan bobot normalisasi.
+     */
+    private function saveExamQuestions($exam, $questions)
+    {
+        $normalizedScores = $this->calculateNormalizedScores($questions);
+
+        foreach ($questions as $index => $question) {
+            ExamQuestion::create([
+                'exam_id' => $exam->id,
+                'question_id' => $question->id,
+                'order_number' => $index + 1,
+                'score' => $normalizedScores[$index],
+            ]);
+        }
+    }
+
+    /**
      * Daftar paket ujian.
      */
     public function index()
@@ -122,7 +224,6 @@ class ExamController extends Controller
             ->where('is_active', true)
             ->first();
 
-        // Durasi awal dari Pengaturan Admin.
         $defaultExamDuration = $this->getDefaultExamDuration();
 
         return view('guru.exams.create', compact(
@@ -143,14 +244,6 @@ class ExamController extends Controller
         if (!$teacher) {
             return back()->with('error', 'Data guru tidak ditemukan.');
         }
-
-        /*
-        |--------------------------------------------------------------------------
-        | DURASI DEFAULT
-        |--------------------------------------------------------------------------
-        | Jika Guru tidak mengirimkan durasi, gunakan pengaturan Admin.
-        | Jika Guru mengisi sendiri, gunakan nilai dari Guru.
-        */
 
         if (!$request->filled('duration_minutes')) {
             $request->merge([
@@ -283,19 +376,15 @@ class ExamController extends Controller
                 'status' => 'draft',
             ]);
 
-            foreach ($questions as $index => $question) {
-                ExamQuestion::create([
-                    'exam_id' => $exam->id,
-                    'question_id' => $question->id,
-                    'order_number' => $index + 1,
-                    'score' => $question->score ?? 1,
-                ]);
-            }
+            $this->saveExamQuestions($exam, $questions);
         });
 
         return redirect()
             ->route('guru.exams.index')
-            ->with('success', 'Paket ujian berhasil dibuat sebagai draft.');
+            ->with(
+                'success',
+                'Paket ujian berhasil dibuat. Bobot soal telah dihitung otomatis dengan total nilai maksimal 100.'
+            );
     }
 
     /**
@@ -318,7 +407,10 @@ class ExamController extends Controller
         if (in_array($exam->status, ['ongoing', 'finished'])) {
             return redirect()
                 ->route('guru.exams.index')
-                ->with('error', 'Paket ujian yang sedang atau sudah selesai tidak dapat diedit.');
+                ->with(
+                    'error',
+                    'Paket ujian yang sedang atau sudah selesai tidak dapat diedit.'
+                );
         }
 
         $subjects = $this->getTeacherSubjects($teacher);
@@ -356,7 +448,10 @@ class ExamController extends Controller
             ->findOrFail($id);
 
         if (in_array($exam->status, ['ongoing', 'finished'])) {
-            return back()->with('error', 'Paket ujian tidak dapat diedit.');
+            return back()->with(
+                'error',
+                'Paket ujian tidak dapat diedit.'
+            );
         }
 
         $validated = $request->validate([
@@ -458,21 +553,18 @@ class ExamController extends Controller
                 'show_answer' => $validated['show_answer'] ?? false,
             ]);
 
+            // Memperbarui daftar soal dan bobot paket ujian.
             $exam->questions()->delete();
 
-            foreach ($questions as $index => $question) {
-                ExamQuestion::create([
-                    'exam_id' => $exam->id,
-                    'question_id' => $question->id,
-                    'order_number' => $index + 1,
-                    'score' => $question->score ?? 1,
-                ]);
-            }
+            $this->saveExamQuestions($exam, $questions);
         });
 
         return redirect()
             ->route('guru.exams.index')
-            ->with('success', 'Paket ujian berhasil diperbarui.');
+            ->with(
+                'success',
+                'Paket ujian berhasil diperbarui. Total nilai maksimal adalah 100.'
+            );
     }
 
     /**
